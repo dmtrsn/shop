@@ -48,6 +48,7 @@ const (
 )
 
 const usage = `Usage:
+  shopctl catalog import --source PATH --mapping PATH --report-dir PATH [--dry-run]
   shopctl migrate [--timeout=10m] [--lock-timeout=5s]   apply pending migrations
   shopctl migrate --status                              report state; changes nothing
   shopctl customer create --email E --name N [--phone P] --password-stdin
@@ -90,6 +91,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return staff(args[1:], stdin, stdout, stderr)
 	case "email":
 		return emailCommand(args[1:], stdout, stderr)
+	case "catalog":
+		return catalogCommand(args[1:], stdout, stderr)
 	case "media":
 		return mediaCommand(args[1:], stdout, stderr)
 	case "help", "-h", "--help":

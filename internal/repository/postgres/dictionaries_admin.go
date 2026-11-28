@@ -291,18 +291,7 @@ func checkCategoryParent(ctx context.Context, tx StaffTx, parentID, currentParen
 func (s *Store) CreateCategory(ctx context.Context, mutation domain.StaffMutation, id string, in domain.CategoryInput) (domain.AdminCategory, error) {
 	t := categoriesTable
 	return dictionaryMutation(ctx, s, mutation, t, id, func(ctx context.Context, tx StaffTx) error {
-		if err := t.checkSlug(ctx, tx, id, in.Slug); err != nil {
-			return err
-		}
-		if err := checkCategoryParent(ctx, tx, in.ParentID, ""); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `INSERT INTO categories(id,slug,name,description,parent_id,icon,sort_order) VALUES ($1,$2,$3,$4,NULLIF($5,''),$6,$7)`,
-			id, in.Slug, in.Name, in.Description, in.ParentID, in.Icon, in.SortOrder)
-		if err != nil {
-			return t.writeError(err)
-		}
-		return nil
+		return createCategoryTx(ctx, tx, id, in)
 	}, loadCategory)
 }
 
@@ -386,15 +375,7 @@ func loadManufacturer(ctx context.Context, q rowQuerier, id string) (domain.Admi
 func (s *Store) CreateManufacturer(ctx context.Context, mutation domain.StaffMutation, id string, in domain.ManufacturerInput) (domain.AdminManufacturer, error) {
 	t := manufacturersTable
 	return dictionaryMutation(ctx, s, mutation, t, id, func(ctx context.Context, tx StaffTx) error {
-		if err := t.checkSlug(ctx, tx, id, in.Slug); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `INSERT INTO manufacturers(id,slug,name,country,description,sort_order) VALUES ($1,$2,$3,$4,$5,$6)`,
-			id, in.Slug, in.Name, in.Country, in.Description, in.SortOrder)
-		if err != nil {
-			return t.writeError(err)
-		}
-		return nil
+		return createManufacturerTx(ctx, tx, id, in)
 	}, loadManufacturer)
 }
 
@@ -597,4 +578,33 @@ func (s *Store) SetCollectionArchived(ctx context.Context, mutation domain.Staff
 		}
 		return t.setArchived(ctx, tx, id, archived)
 	}, loadCollection)
+}
+
+func createCategoryTx(ctx context.Context, tx StaffTx, id string, in domain.CategoryInput) error {
+	t := categoriesTable
+	if err := t.checkSlug(ctx, tx, id, in.Slug); err != nil {
+		return err
+	}
+	if err := checkCategoryParent(ctx, tx, in.ParentID, ""); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO categories(id,slug,name,description,parent_id,icon,sort_order) VALUES ($1,$2,$3,$4,NULLIF($5,''),$6,$7)`,
+		id, in.Slug, in.Name, in.Description, in.ParentID, in.Icon, in.SortOrder)
+	if err != nil {
+		return t.writeError(err)
+	}
+	return nil
+}
+
+func createManufacturerTx(ctx context.Context, tx StaffTx, id string, in domain.ManufacturerInput) error {
+	t := manufacturersTable
+	if err := t.checkSlug(ctx, tx, id, in.Slug); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO manufacturers(id,slug,name,country,description,sort_order) VALUES ($1,$2,$3,$4,$5,$6)`,
+		id, in.Slug, in.Name, in.Country, in.Description, in.SortOrder)
+	if err != nil {
+		return t.writeError(err)
+	}
+	return nil
 }

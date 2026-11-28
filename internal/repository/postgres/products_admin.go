@@ -134,28 +134,9 @@ func escapeLike(value string) string {
 func (s *Store) CreateProduct(ctx context.Context, mutation domain.StaffMutation, product domain.NewProduct) (domain.AdminProduct, error) {
 	var result domain.AdminProduct
 	_, err := s.InStaffMutation(ctx, mutation, func(ctx context.Context, tx StaffTx) (domain.AuditTarget, error) {
-		in, validationErr := domain.ValidateProductInput(product.Input)
-		if validationErr != nil {
-			return domain.AuditTarget{}, validationErr
-		}
-		if err := checkProductWrite(ctx, tx, product.ID, in); err != nil {
-			return domain.AuditTarget{}, err
-		}
-		_, err := tx.Exec(ctx, `
-			INSERT INTO products(id,slug,sku,name,short_name,description,price_minor,old_price_minor,unit,weight_grams,
-				category_id,manufacturer_id,brand_id,series,tags,badges,ingredients,nutrition,shelf_life_days,stock,
-				minimum_quantity,quantity_step,featured,is_draft)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,''),NULLIF($12,''),NULLIF($13,''),$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
-			product.ID, in.Slug, in.SKU, in.Name, in.ShortName, in.Description, in.PriceMinor, in.OldPriceMinor, in.Unit, in.WeightGrams,
-			in.CategoryID, in.ManufacturerID, in.BrandID, in.Series, in.Tags, in.Badges, in.Ingredients, in.Nutrition, in.ShelfLifeDays, in.Stock,
-			in.MinimumQuantity, in.QuantityStep, in.Featured, in.IsDraft)
+		var err error
+		result, err = createProductTx(ctx, tx, product)
 		if err != nil {
-			return domain.AuditTarget{}, productWriteError("create product", err)
-		}
-		if err := setProductCollections(ctx, tx, product.ID, in.CollectionIDs); err != nil {
-			return domain.AuditTarget{}, err
-		}
-		if result, err = adminProduct(ctx, tx, product.ID); err != nil {
 			return domain.AuditTarget{}, err
 		}
 		return domain.AuditTarget{Type: "product", ID: product.ID}, nil
@@ -184,25 +165,17 @@ func (s *Store) UpdateProduct(ctx context.Context, mutation domain.StaffMutation
 		if draft && !in.IsDraft {
 			return domain.AuditTarget{}, &domain.ValidationError{Fields: []domain.FieldError{{Field: "isDraft", Message: "Используйте явную публикацию"}}}
 		}
+		if !in.IsDraft {
+			if err := s.checkImportedPublication(ctx, tx, id, in); err != nil {
+				return domain.AuditTarget{}, err
+			}
+		}
 		if err := checkProductWrite(ctx, tx, id, in); err != nil {
 			return domain.AuditTarget{}, err
 		}
-		_, err := tx.Exec(ctx, `
-			UPDATE products SET slug=$2,sku=$3,name=$4,short_name=$5,description=$6,price_minor=$7,old_price_minor=$8,unit=$9,
-				weight_grams=$10,category_id=NULLIF($11,''),manufacturer_id=NULLIF($12,''),brand_id=NULLIF($13,''),series=$14,tags=$15,badges=$16,ingredients=$17,
-				nutrition=$18,shelf_life_days=$19,stock=$20,minimum_quantity=$21,quantity_step=$22,featured=$23,is_draft=$24,
-				revision=revision+1,updated_at=now()
-			WHERE id=$1`,
-			id, in.Slug, in.SKU, in.Name, in.ShortName, in.Description, in.PriceMinor, in.OldPriceMinor, in.Unit,
-			in.WeightGrams, in.CategoryID, in.ManufacturerID, in.BrandID, in.Series, in.Tags, in.Badges, in.Ingredients,
-			in.Nutrition, in.ShelfLifeDays, in.Stock, in.MinimumQuantity, in.QuantityStep, in.Featured, in.IsDraft)
+		var err error
+		result, err = updateProductFieldsTx(ctx, tx, id, in)
 		if err != nil {
-			return domain.AuditTarget{}, productWriteError("update product", err)
-		}
-		if err := setProductCollections(ctx, tx, id, in.CollectionIDs); err != nil {
-			return domain.AuditTarget{}, err
-		}
-		if result, err = adminProduct(ctx, tx, id); err != nil {
 			return domain.AuditTarget{}, err
 		}
 		return domain.AuditTarget{Type: "product", ID: id}, nil
@@ -222,6 +195,17 @@ func (s *Store) SetProductArchived(ctx context.Context, mutation domain.StaffMut
 		}
 		if current == archived {
 			return domain.AuditTarget{}, domain.ErrConflict
+		}
+		if !archived {
+			product, err := adminProduct(ctx, tx, id)
+			if err != nil {
+				return domain.AuditTarget{}, err
+			}
+			if !product.IsDraft {
+				if err := s.checkImportedPublication(ctx, tx, id, product.Input()); err != nil {
+					return domain.AuditTarget{}, err
+				}
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE products SET archived_at=CASE WHEN $2 THEN now() END,revision=revision+1,updated_at=now() WHERE id=$1`, id, archived); err != nil {
 			return domain.AuditTarget{}, fmt.Errorf("archive product: %w", err)
@@ -472,8 +456,7 @@ func (s *Store) AdminCatalogOptions(ctx context.Context) (domain.CatalogOptions,
 }
 
 // PublishProduct shares the mutation/audit transaction and checkout's product
-// lock. I2-B must extend this with imported provenance/evidence guards before
-// enabling imports; no imported products or bindings exist in I2-A.
+// lock, including imported evidence and disposable-snapshot authorization.
 func (s *Store) PublishProduct(ctx context.Context, mutation domain.StaffMutation, id string, expectedRevision int64) (domain.AdminProduct, error) {
 	if mutation.Action() != domain.AuditAction("product.publish") {
 		return domain.AdminProduct{}, domain.ErrForbidden
@@ -497,6 +480,9 @@ func (s *Store) PublishProduct(ctx context.Context, mutation domain.StaffMutatio
 			return domain.AuditTarget{}, err
 		}
 		if err = checkProductWrite(ctx, tx, id, in); err != nil {
+			return domain.AuditTarget{}, err
+		}
+		if err := s.checkImportedPublication(ctx, tx, id, in); err != nil {
 			return domain.AuditTarget{}, err
 		}
 		// Existing archived references may be retained during edits, but publication
@@ -523,4 +509,50 @@ func (s *Store) PublishProduct(ctx context.Context, mutation domain.StaffMutatio
 		return domain.AdminProduct{}, err
 	}
 	return result, nil
+}
+
+// createProductTx is shared by staff creation and atomic import/binding writes.
+func createProductTx(ctx context.Context, tx StaffTx, product domain.NewProduct) (domain.AdminProduct, error) {
+	in, validationErr := domain.ValidateProductInput(product.Input)
+	if validationErr != nil {
+		return domain.AdminProduct{}, validationErr
+	}
+	if err := checkProductWrite(ctx, tx, product.ID, in); err != nil {
+		return domain.AdminProduct{}, err
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO products(id,slug,sku,name,short_name,description,price_minor,old_price_minor,unit,weight_grams,
+			category_id,manufacturer_id,brand_id,series,tags,badges,ingredients,nutrition,shelf_life_days,stock,
+			minimum_quantity,quantity_step,featured,is_draft)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,''),NULLIF($12,''),NULLIF($13,''),$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+		product.ID, in.Slug, in.SKU, in.Name, in.ShortName, in.Description, in.PriceMinor, in.OldPriceMinor, in.Unit, in.WeightGrams,
+		in.CategoryID, in.ManufacturerID, in.BrandID, in.Series, in.Tags, in.Badges, in.Ingredients, in.Nutrition, in.ShelfLifeDays, in.Stock,
+		in.MinimumQuantity, in.QuantityStep, in.Featured, in.IsDraft)
+	if err != nil {
+		return domain.AdminProduct{}, productWriteError("create product", err)
+	}
+	if err := setProductCollections(ctx, tx, product.ID, in.CollectionIDs); err != nil {
+		return domain.AdminProduct{}, err
+	}
+	return adminProduct(ctx, tx, product.ID)
+}
+
+// updateProductFieldsTx requires a locked revision and checked references.
+func updateProductFieldsTx(ctx context.Context, tx StaffTx, id string, in domain.ProductInput) (domain.AdminProduct, error) {
+	_, err := tx.Exec(ctx, `
+		UPDATE products SET slug=$2,sku=$3,name=$4,short_name=$5,description=$6,price_minor=$7,old_price_minor=$8,unit=$9,
+			weight_grams=$10,category_id=NULLIF($11,''),manufacturer_id=NULLIF($12,''),brand_id=NULLIF($13,''),series=$14,tags=$15,badges=$16,ingredients=$17,
+			nutrition=$18,shelf_life_days=$19,stock=$20,minimum_quantity=$21,quantity_step=$22,featured=$23,is_draft=$24,
+			revision=revision+1,updated_at=now()
+		WHERE id=$1`,
+		id, in.Slug, in.SKU, in.Name, in.ShortName, in.Description, in.PriceMinor, in.OldPriceMinor, in.Unit,
+		in.WeightGrams, in.CategoryID, in.ManufacturerID, in.BrandID, in.Series, in.Tags, in.Badges, in.Ingredients,
+		in.Nutrition, in.ShelfLifeDays, in.Stock, in.MinimumQuantity, in.QuantityStep, in.Featured, in.IsDraft)
+	if err != nil {
+		return domain.AdminProduct{}, productWriteError("update product", err)
+	}
+	if err := setProductCollections(ctx, tx, id, in.CollectionIDs); err != nil {
+		return domain.AdminProduct{}, err
+	}
+	return adminProduct(ctx, tx, id)
 }

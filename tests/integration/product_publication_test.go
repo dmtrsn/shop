@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sweetshop/internal/application"
 	"sweetshop/internal/domain"
 	postgres "sweetshop/internal/repository/postgres"
@@ -137,7 +136,7 @@ func TestDraftMigrationPreservesLegacyAndRefusesLossyRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range files {
-		if strings.HasPrefix(filepath.Base(f), "021_") {
+		if filepath.Base(f) >= "021_" {
 			continue
 		}
 		b, err := os.ReadFile(f)

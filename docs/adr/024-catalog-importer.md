@@ -1,0 +1,39 @@
+# ADR 024: Frozen catalog import and permanent source bindings
+
+Status: Implemented in I2-B. Date: 2026-11-28. Extends [ADR 023](023-product-drafts.md).
+
+The August 2026 source is accepted only for disposable catalog validation. The importer never authorizes current inventory, production publication or live sales. [Operator instructions](../catalog-import.md) describe the dedicated database attestation and explicit apply contract.
+
+## Identity and evidence
+
+Migration `022_catalog_import_sources` creates `product_import_sources` and `manufacturer_import_sources`, with case-sensitive `C`-collated `(source_system, source_id)` keys, unique source/target pairs and restrictive foreign keys to the ordinary catalog. Products and manufacturers receive the existing application-generated `prd_` and `mfr_` IDs. Product names, raw codes/articles and SKU are never binding identity. Reimport never adopts demo products or retargets a binding. Identity deletion/retargeting and reversal of inventory initialization are rejected by triggers. Downgrade refuses any binding, including manufacturer-only setup left by an interrupted batch.
+
+Typed scalar columns store source/mapping checksums and version, snapshot date, exact raw code/article, exact `NUMERIC` carton factor, accepted box price, base stock, whole boxes, remainder, inventory state, last-applied fingerprint, owned-field baseline and operation receipt. A whitelisted, typed evidence document retains source units, accepted customer price and its dates/currency/unit, candidate prices including separately identified purchase costs, category confidence/evidence, net-weight rationale, stock discrepancy evidence, rejected candidate factors and unresolved publication decisions. Database constraints tie scalar evidence to the document. Unknown factors and canonical availability stay NULL; draft technical stock zero never initializes inventory.
+
+The release pins the approved source, R1 manifest, product CSV and manual-review hashes in the parser. A caller cannot approve a new snapshot by supplying its own checksum. All candidates and both mapping files are parsed before batch selection. Arithmetic uses exact rationals and integer half-up kopeck rounding; normalized box prices are verified and used directly. Purchase prices never enter customer price fields. A later snapshot or evidence amendment needs separate reviewed approval and an updated trusted input envelope; the ownership/inventory machinery already handles such changes.
+
+## Planning and authorization
+
+The application planner is pure. PostgreSQL supplies a `REPEATABLE READ READ ONLY` snapshot of products, source bindings and catalog dictionaries. The target hash includes migration checksums/outcomes, database OID, cluster identity, full dictionary state and manufacturer provenance. The plan distinguishes create/update/unchanged/conflict/skipped/requires-review, contains field-level baseline/current/incoming decisions, dictionary setup and inventory warnings, and has a deterministic JSON hash. Random target IDs and wall-clock timestamps never enter planning. Planning issues no trial inserts, sequence calls or audits.
+
+Only an owned, randomly named `shop_test_<24 hex>` database accessed as `shop_test_admin` with a matching OID-bound database comment is accepted. CLI apply additionally requires development/demo mode, the exact named target, an expected plan hash and an active staff email. Schema 022 must already be current and checksum-verified; the importer never migrates. There is no production override. Initial published creation and later imported publication also verify the disposable target in the repository.
+
+Apply first replans and validates the supplied hash. A dedicated connection holds an import session advisory lock; it rechecks the target snapshot before dictionary setup. Dictionaries are separately audited and resumable. Each product then rechecks its expected revision and complete product hash under its row lock. Partial batch completion requires a fresh reviewed plan; an old hash is rejected.
+
+## Atomic writes and concurrency
+
+Existing staff product and dictionary creation SQL is extracted into transaction-scoped helpers shared by normal administration and imports. Every import mutation uses `InStaffMutation`: active actor lock → exact source-key advisory lock → product/revision lock → existing product identifier lock → category/manufacturer/brand/collection reference locks. Product fields, permanent binding, evidence, baseline, operation receipt and one audit event commit together. Manufacturer creation and its binding share the same boundary. No self-committing `ProductAdmin.Create` is followed by a separate binding insert.
+
+Imports are serialized at the apply coordinator, and source locks/unique constraints protect the repository boundary against independent callers. Conflicting or stale writes fail without blind retries. Checkout/cancellation use the same product row locks and existing revision behavior. An uncertain commit is reconciled by rereading the exact target/source/operation receipt and fingerprint with a bounded fresh context. A receipt exists only if the corresponding catalog write and audit also committed. Socket-level integration tests discard actual COMMIT replies to test this behavior.
+
+## Ownership, stock and publication
+
+Source-owned fields are initial SKU/slug, name, category/manufacturer, customer box price, sale unit, verified net weight, minimum and step. Their typed baseline excludes inventory and editorial/publication/archive state. Three-way comparison preserves manual-only changes, applies source-only changes, accepts convergent edits and reports divergent changes. A source manufacturer change conflicting with a staff-owned brand is a conflict. Identical reruns perform no writes, audits, revision or timestamp changes, even after manual corrections.
+
+Descriptions, ingredients/nutrition, old price, images/gallery, managed media, brands, collections, labels, featured state, archive state and manual publication decisions remain staff-owned. A rerun never publishes a manually demoted draft or restores an archive. No inventory value is taken from a source after initialization. Checkout decrements, cancellation restocks and manual corrections survive both identical and changed-source reruns. New source stock differences are reconciliation warnings. Resolved carton evidence can initialize a previously unknown draft exactly once under its revision lock; there is no movement-ledger redesign.
+
+Locked explicit publication checks imported identity/type acceptance, retail-category acceptance, verified carton conversion, accepted positive customer sale-price evidence, valid source/snapshot evidence, completed inventory initialization and absence of blocking decisions. Generic edits cannot promote drafts. Public imported edits and restoring a public imported archive also check the evidence/target guard. Staff price corrections remain possible, while the original accepted source price remains provenance. Positive technical price/stock alone never bypass unresolved evidence. Initial public import enforces the same evidence rules before product/binding commit.
+
+The full assortment is dry-run validated in I2-B. I3 is the separately authorized full disposable application. Live publication and contemporary stock reconciliation remain separate operational work.
+
+Before using imported products, deploy the evidence-aware backend everywhere and drain all I2-A or older backend replicas. Migration 022 alone cannot make an older binary check import evidence. No deployment is performed by this slice. A changed or newly unknown carton conversion after inventory initialization is `requires_review`; the importer cannot silently reinterpret already counted boxes. Equivalent exact decimals remain the same conversion.
