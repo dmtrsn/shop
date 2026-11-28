@@ -23,6 +23,7 @@ import {
   getCatalogOptions,
   getProduct,
   restoreProduct,
+  publishProduct,
   updateProduct,
   type AdminProduct,
   type CatalogOption,
@@ -37,7 +38,7 @@ type Load = { status: "loading" } | { status: "ready" } | { status: "error"; fai
 type Notice = { tone: "success" | "error"; text: string } | null;
 // The action that met a newer revision. Nothing is retried or merged: the
 // operator reloads the server version or leaves.
-type Conflict = "save" | "archive" | "restore" | null;
+type Conflict = "save" | "archive" | "restore" | "publish" | null;
 
 export const conflictMessage = "Товар был изменён другим сотрудником. Ваши изменения не сохранены.";
 export const archiveExplanation =
@@ -64,7 +65,7 @@ export function ProductEditor({ productId, created = false }: { productId?: stri
   const [formMessages, setFormMessages] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice>(created ? { tone: "success", text: "Товар создан." } : null);
   const [conflict, setConflict] = useState<Conflict>(null);
-  const [busy, setBusy] = useState<"save" | "archive" | "restore" | "reload" | null>(null);
+  const [busy, setBusy] = useState<"save" | "archive" | "restore" | "publish" | "reload" | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const summaryRef = useRef<HTMLDivElement>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
@@ -172,13 +173,13 @@ export function ProductEditor({ productId, created = false }: { productId?: stri
     setBusy(null);
     if (!result.ok) return showFailure(result.error, archive ? "archive" : "restore");
     adopt(result.data);
-    setNotice({ tone: "success", text: archive ? `Товар перенесён в архив. Ревизия ${result.data.revision}.` : `Товар снова в продаже. Ревизия ${result.data.revision}.` });
+    setNotice({ tone: "success", text: archive ? `Товар перенесён в архив. Ревизия ${result.data.revision}.` : result.data.isDraft ? `Товар восстановлен как черновик. Ревизия ${result.data.revision}.` : `Товар снова в продаже. Ревизия ${result.data.revision}.` });
   }
 
   // Archived dictionary entries are offered only where the loaded product
   // already uses them: Go keeps an unchanged reference but refuses a new one.
   const kept = useMemo(
-    () => new Set(product ? [product.category.id, product.manufacturer.id, product.brand.id, ...product.collections.map((collection) => collection.id)] : []),
+    () => new Set(product ? [product.category?.id, product.manufacturer?.id, product.brand?.id, ...product.collections.map((collection) => collection.id)] : []),
     [product],
   );
   const offered = useCallback(<T extends CatalogOption>(items: T[] | undefined) => (items ?? []).filter((item) => !item.archived || kept.has(item.id)), [kept]);
@@ -242,7 +243,7 @@ export function ProductEditor({ productId, created = false }: { productId?: stri
       <div className={styles.heading}>
         <h1 id="product-title">{product ? product.name : "Новый товар"}</h1>
         {product ? (
-          <p className={product.archived ? styles.statusArchived : styles.statusActive}>{product.archived ? "В архиве" : "В продаже"}</p>
+          <p className={product.archived ? styles.statusArchived : styles.statusActive}>{product.archived ? (product.isDraft ? "Черновик в архиве" : "В архиве") : product.isDraft ? "Черновик" : "В продаже"}</p>
         ) : null}
       </div>
       {product ? (
@@ -317,6 +318,7 @@ export function ProductEditor({ productId, created = false }: { productId?: stri
       <form className={styles.form} noValidate onSubmit={save}>
         <fieldset disabled={mediaDirty || mediaBusy || busy !== null}>
           <legend>Основное</legend>
+          <label><input id={fieldId("isDraft")} type="checkbox" checked={form.isDraft} disabled={product?.isDraft === true} onChange={(event) => set("isDraft", event.target.checked)} />Черновик</label>
           {text("name", { required: true, maxLength: 200, wide: true })}
           {text("shortName", { maxLength: 100 })}
           {text("slug", { required: true, hint: "Строчные латинские буквы, цифры и дефисы: chocolate-bar", maxLength: 120 })}
@@ -325,7 +327,7 @@ export function ProductEditor({ productId, created = false }: { productId?: stri
         </fieldset>
         <fieldset disabled={mediaDirty || mediaBusy || busy !== null}>
           <legend>Цена и наличие</legend>
-          {text("price", { required: true, inputMode: "decimal", hint: "В рублях: 199 или 199,90" })}
+          {text("price", { required: !form.isDraft, inputMode: "decimal", hint: "В рублях: 199 или 199,90" })}
           {text("oldPrice", { inputMode: "decimal", hint: "Пусто — без скидки. Иначе больше текущей цены" })}
           {text("stock", { inputMode: "numeric" })}
           {text("minimumQuantity", { inputMode: "numeric" })}
@@ -368,7 +370,7 @@ export function ProductEditor({ productId, created = false }: { productId?: stri
               }}
               value={form.manufacturerId}
             >
-              <option value="">Выберите производителя</option>
+              <option value="">Без производителя</option>
               {offered(options?.manufacturers).map((manufacturer) => (
                 <option key={manufacturer.id} value={manufacturer.id}>
                   {optionLabel(manufacturer)}
@@ -385,7 +387,7 @@ export function ProductEditor({ productId, created = false }: { productId?: stri
               onChange={(event) => set("brandId", event.target.value)}
               value={form.brandId}
             >
-              <option value="">{form.manufacturerId ? "Выберите бренд" : "Сначала выберите производителя"}</option>
+              <option value="">Без бренда</option>
               {brands.map((brand) => (
                 <option key={brand.id} value={brand.id}>
                   {optionLabel(brand)}
@@ -446,14 +448,31 @@ export function ProductEditor({ productId, created = false }: { productId?: stri
         </div>
       </form>
 
+      {product?.isDraft && !product.archived ? (
+        <button
+          type="button"
+          disabled={busy !== null || conflict !== null || dirty || mediaDirty || mediaBusy}
+          onClick={async () => {
+            setBusy("publish");
+            setNotice(null);
+            const result = await mutate((auth) => publishProduct(product.id, product.revision, auth));
+            setBusy(null);
+            if (!result.ok) return showFailure(result.error, "publish");
+            adopt(result.data);
+            setNotice({ tone: "success", text: "Товар опубликован." });
+          }}
+        >
+          Опубликовать
+        </button>
+      ) : null}
       {product ? (
         <section aria-labelledby="product-availability" className={styles.availability}>
           <h2 id="product-availability">Продажа</h2>
           {product.archived ? (
             <>
-              <p>Товар в архиве. Вернуть его в каталог магазина можно в любой момент.</p>
+              <p>{product.isDraft ? "Черновик в архиве. Восстановление сохранит статус черновика." : "Товар в архиве. Вернуть его в каталог магазина можно в любой момент."}</p>
               <button className={styles.secondaryAction} disabled={busy !== null || conflict !== null || dirty || mediaDirty || mediaBusy} onClick={() => changeArchive(false)} type="button">
-                {busy === "restore" ? "Восстанавливаем…" : "Вернуть в продажу"}
+                {busy === "restore" ? "Восстанавливаем…" : product.isDraft ? "Восстановить черновик" : "Вернуть в продажу"}
               </button>
             </>
           ) : confirmArchive ? (

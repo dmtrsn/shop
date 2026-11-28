@@ -92,37 +92,37 @@ func TestValidateProductInputRejectsEveryInvariant(t *testing.T) {
 		change func(*domain.ProductInput)
 		field  string
 	}{
-		"zero price":              {func(p *domain.ProductInput) { p.PriceMinor = 0 }, "priceMinor"},
-		"negative price":          {func(p *domain.ProductInput) { p.PriceMinor = -1 }, "priceMinor"},
-		"huge price":              {func(p *domain.ProductInput) { p.PriceMinor, p.OldPriceMinor = MaxPriceMinor+1, 0 }, "priceMinor"},
-		"old price equal":         {func(p *domain.ProductInput) { p.OldPriceMinor = p.PriceMinor }, "oldPriceMinor"},
-		"old price lower":         {func(p *domain.ProductInput) { p.OldPriceMinor = p.PriceMinor - 1 }, "oldPriceMinor"},
-		"negative old price":      {func(p *domain.ProductInput) { p.OldPriceMinor = -5 }, "oldPriceMinor"},
-		"negative stock":          {func(p *domain.ProductInput) { p.Stock = -1 }, "stock"},
-		"huge stock":              {func(p *domain.ProductInput) { p.Stock = MaxStock + 1 }, "stock"},
-		"zero minimum":            {func(p *domain.ProductInput) { p.MinimumQuantity = 0 }, "minimumQuantity"},
-		"negative minimum":        {func(p *domain.ProductInput) { p.MinimumQuantity = -2 }, "minimumQuantity"},
-		"huge minimum":            {func(p *domain.ProductInput) { p.MinimumQuantity = MaxQuantityRule + 1 }, "minimumQuantity"},
-		"zero step":               {func(p *domain.ProductInput) { p.QuantityStep = 0 }, "quantityStep"},
-		"negative step":           {func(p *domain.ProductInput) { p.QuantityStep = -1 }, "quantityStep"},
-		"bad slug":                {func(p *domain.ProductInput) { p.Slug = "Dark Bar" }, "slug"},
-		"slug with underscore":    {func(p *domain.ProductInput) { p.Slug = "dark_bar" }, "slug"},
-		"bad sku":                 {func(p *domain.ProductInput) { p.SKU = "-x" }, "sku"},
-		"empty name":              {func(p *domain.ProductInput) { p.Name = "   " }, "name"},
-		"multiline name":          {func(p *domain.ProductInput) { p.Name = "a\nb" }, "name"},
-		"long name":               {func(p *domain.ProductInput) { p.Name = strings.Repeat("я", 201) }, "name"},
-		"empty unit":              {func(p *domain.ProductInput) { p.Unit = "" }, "unit"},
-		"control in description":  {func(p *domain.ProductInput) { p.Description = "a\x00b" }, "description"},
-		"negative weight":         {func(p *domain.ProductInput) { p.WeightGrams = -1 }, "weightGrams"},
-		"negative shelf life":     {func(p *domain.ProductInput) { p.ShelfLifeDays = -1 }, "shelfLifeDays"},
-		"empty category":          {func(p *domain.ProductInput) { p.CategoryID = "" }, "categoryId"},
-		"path-like manufacturer":  {func(p *domain.ProductInput) { p.ManufacturerID = "../m" }, "manufacturerId"},
-		"empty brand":             {func(p *domain.ProductInput) { p.BrandID = " " }, "brandId"},
-		"repeated collection":     {func(p *domain.ProductInput) { p.CollectionIDs = []string{"c1", "c1"} }, "collectionIds"},
-		"empty tag":               {func(p *domain.ProductInput) { p.Tags = []string{""} }, "tags"},
-		"too many badges":         {func(p *domain.ProductInput) { p.Badges = make([]string, 21) }, "badges"},
-		"long tag":                {func(p *domain.ProductInput) { p.Tags = []string{strings.Repeat("t", 51)} }, "tags"},
-		"invalid UTF-8 in series": {func(p *domain.ProductInput) { p.Series = "\xff" }, "series"},
+		"zero price":                 {func(p *domain.ProductInput) { p.PriceMinor = 0 }, "priceMinor"},
+		"negative price":             {func(p *domain.ProductInput) { p.PriceMinor = -1 }, "priceMinor"},
+		"huge price":                 {func(p *domain.ProductInput) { p.PriceMinor, p.OldPriceMinor = MaxPriceMinor+1, 0 }, "priceMinor"},
+		"old price equal":            {func(p *domain.ProductInput) { p.OldPriceMinor = p.PriceMinor }, "oldPriceMinor"},
+		"old price lower":            {func(p *domain.ProductInput) { p.OldPriceMinor = p.PriceMinor - 1 }, "oldPriceMinor"},
+		"negative old price":         {func(p *domain.ProductInput) { p.OldPriceMinor = -5 }, "oldPriceMinor"},
+		"negative stock":             {func(p *domain.ProductInput) { p.Stock = -1 }, "stock"},
+		"huge stock":                 {func(p *domain.ProductInput) { p.Stock = MaxStock + 1 }, "stock"},
+		"zero minimum":               {func(p *domain.ProductInput) { p.MinimumQuantity = 0 }, "minimumQuantity"},
+		"negative minimum":           {func(p *domain.ProductInput) { p.MinimumQuantity = -2 }, "minimumQuantity"},
+		"huge minimum":               {func(p *domain.ProductInput) { p.MinimumQuantity = MaxQuantityRule + 1 }, "minimumQuantity"},
+		"zero step":                  {func(p *domain.ProductInput) { p.QuantityStep = 0 }, "quantityStep"},
+		"negative step":              {func(p *domain.ProductInput) { p.QuantityStep = -1 }, "quantityStep"},
+		"bad slug":                   {func(p *domain.ProductInput) { p.Slug = "Dark Bar" }, "slug"},
+		"slug with underscore":       {func(p *domain.ProductInput) { p.Slug = "dark_bar" }, "slug"},
+		"bad sku":                    {func(p *domain.ProductInput) { p.SKU = "-x" }, "sku"},
+		"empty name":                 {func(p *domain.ProductInput) { p.Name = "   " }, "name"},
+		"multiline name":             {func(p *domain.ProductInput) { p.Name = "a\nb" }, "name"},
+		"long name":                  {func(p *domain.ProductInput) { p.Name = strings.Repeat("я", 201) }, "name"},
+		"empty unit":                 {func(p *domain.ProductInput) { p.Unit = "" }, "unit"},
+		"control in description":     {func(p *domain.ProductInput) { p.Description = "a\x00b" }, "description"},
+		"negative weight":            {func(p *domain.ProductInput) { p.WeightGrams = -1 }, "weightGrams"},
+		"negative shelf life":        {func(p *domain.ProductInput) { p.ShelfLifeDays = -1 }, "shelfLifeDays"},
+		"empty category":             {func(p *domain.ProductInput) { p.CategoryID = "" }, "categoryId"},
+		"path-like manufacturer":     {func(p *domain.ProductInput) { p.ManufacturerID = "../m" }, "manufacturerId"},
+		"brand without manufacturer": {func(p *domain.ProductInput) { p.ManufacturerID = " " }, "manufacturerId"},
+		"repeated collection":        {func(p *domain.ProductInput) { p.CollectionIDs = []string{"c1", "c1"} }, "collectionIds"},
+		"empty tag":                  {func(p *domain.ProductInput) { p.Tags = []string{""} }, "tags"},
+		"too many badges":            {func(p *domain.ProductInput) { p.Badges = make([]string, 21) }, "badges"},
+		"long tag":                   {func(p *domain.ProductInput) { p.Tags = []string{strings.Repeat("t", 51)} }, "tags"},
+		"invalid UTF-8 in series":    {func(p *domain.ProductInput) { p.Series = "\xff" }, "series"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			input := validProduct()
@@ -216,4 +216,8 @@ func TestProductActionsAreValidAuditActions(t *testing.T) {
 			t.Errorf("%q", action)
 		}
 	}
+}
+
+func (f *fakeProductStore) PublishProduct(context.Context, domain.StaffMutation, string, int64) (domain.AdminProduct, error) {
+	return domain.AdminProduct{}, nil
 }

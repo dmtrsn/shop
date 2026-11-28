@@ -211,14 +211,14 @@ func (s *Store) createOrder(ctx context.Context, userID string, input domain.Che
 			&p.Rating, &p.ReviewsCount, &p.Stock, &p.MinimumQuantity, &p.QuantityStep, &p.Featured, &p.CreatedAt,
 			&p.Category.ID, &p.Category.Slug, &p.Category.Name, &p.Category.Description, &p.Category.ParentID, &p.Category.Icon,
 			&p.Manufacturer.ID, &p.Manufacturer.Slug, &p.Manufacturer.Name, &p.Manufacturer.Country, &p.Manufacturer.Description, &p.Manufacturer.Logo,
-			&p.Brand.ID, &p.Brand.Slug, &p.Brand.Name, &p.Brand.ManufacturerID, &p.Brand.Manufacturer, &p.Brand.Description, &p.Brand.Logo, &p.Archived, &p.LegacyMediaRetired, &p.ManagedMedia, &qty)
+			&p.Brand.ID, &p.Brand.Slug, &p.Brand.Name, &p.Brand.ManufacturerID, &p.Brand.Manufacturer, &p.Brand.Description, &p.Brand.Logo, &p.Archived, &p.IsDraft, &p.LegacyMediaRetired, &p.ManagedMedia, &qty)
 		if err != nil {
 			rows.Close()
 			return domain.Order{}, fmt.Errorf("scan checkout cart: %w", err)
 		}
 		// The locked rows are authoritative: staff may have archived the
 		// product or changed its rules after the line was added (ADR 013).
-		if p.Archived || qty > p.Stock {
+		if !p.Public() || p.PriceMinor <= 0 || qty > p.Stock {
 			rows.Close()
 			return domain.Order{}, domain.ErrOutOfStock
 		}

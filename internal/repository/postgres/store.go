@@ -116,7 +116,7 @@ func (s *Store) ListCategories(ctx context.Context) ([]domain.Category, error) {
 		LEFT JOIN categories pc ON pc.id=c.id OR pc.parent_id=c.id
 		LEFT JOIN (
 			SELECT category_id,count(*) AS product_count FROM products
-			WHERE archived_at IS NULL GROUP BY category_id
+			WHERE archived_at IS NULL AND NOT is_draft GROUP BY category_id
 		) counts ON counts.category_id=pc.id
 		WHERE c.archived_at IS NULL GROUP BY c.id ORDER BY c.sort_order,c.name`)
 	if err != nil {
@@ -140,7 +140,7 @@ func (s *Store) ListCategories(ctx context.Context) ([]domain.Category, error) {
 func (s *Store) ListManufacturers(ctx context.Context) ([]domain.Manufacturer, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT m.id,m.slug,m.name,m.country,m.description,m.logo,count(p.id)
-		FROM manufacturers m LEFT JOIN products p ON p.manufacturer_id=m.id AND p.archived_at IS NULL
+		FROM manufacturers m LEFT JOIN products p ON p.manufacturer_id=m.id AND p.archived_at IS NULL AND NOT p.is_draft
 		WHERE m.archived_at IS NULL GROUP BY m.id ORDER BY m.sort_order,m.name`)
 	if err != nil {
 		return nil, fmt.Errorf("list manufacturers: %w", err)
@@ -160,7 +160,7 @@ func (s *Store) ListManufacturers(ctx context.Context) ([]domain.Manufacturer, e
 func (s *Store) ListBrands(ctx context.Context) ([]domain.Brand, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT b.id,b.slug,b.name,b.manufacturer_id,m.name,b.description,b.logo,count(p.id)
-		FROM brands b JOIN manufacturers m ON m.id=b.manufacturer_id LEFT JOIN products p ON p.brand_id=b.id AND p.archived_at IS NULL
+		FROM brands b JOIN manufacturers m ON m.id=b.manufacturer_id LEFT JOIN products p ON p.brand_id=b.id AND p.archived_at IS NULL AND NOT p.is_draft
 		WHERE b.archived_at IS NULL GROUP BY b.id,m.name HAVING count(p.id)>0 ORDER BY b.sort_order,b.name`)
 	if err != nil {
 		return nil, fmt.Errorf("list brands: %w", err)
@@ -181,7 +181,7 @@ func (s *Store) ListCollections(ctx context.Context) ([]domain.Collection, error
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id,c.slug,c.name,c.description,c.accent,c.image,c.starts_at,c.ends_at,
 			COALESCE(array_agg(cp.product_id ORDER BY cp.sort_order) FILTER (WHERE cp.product_id IS NOT NULL),'{}'),count(cp.product_id)
-		FROM collections c LEFT JOIN (collection_products cp JOIN products cpp ON cpp.id=cp.product_id AND cpp.archived_at IS NULL) ON cp.collection_id=c.id
+		FROM collections c LEFT JOIN (collection_products cp JOIN products cpp ON cpp.id=cp.product_id AND cpp.archived_at IS NULL AND NOT cpp.is_draft) ON cp.collection_id=c.id
 		WHERE c.archived_at IS NULL AND (c.starts_at IS NULL OR c.starts_at<=now()) AND (c.ends_at IS NULL OR c.ends_at>=now())
 		GROUP BY c.id ORDER BY c.sort_order,c.name`)
 	if err != nil {
@@ -210,11 +210,11 @@ const productColumns = `
 	p.id,p.slug,p.sku,p.name,p.short_name,p.description,p.price_minor,p.old_price_minor,p.currency,p.unit,
 	p.weight_grams,p.image,p.gallery,p.series,p.tags,p.badges,p.ingredients,p.nutrition,p.shelf_life_days,
 	p.rating,p.reviews_count,p.stock,p.minimum_quantity,p.quantity_step,p.featured,p.created_at,
-	c.id,c.slug,c.name,c.description,COALESCE(c.parent_id,''),c.icon,
-	m.id,m.slug,m.name,m.country,m.description,m.logo,
-	b.id,b.slug,b.name,b.manufacturer_id,m.name,b.description,b.logo,p.archived_at IS NOT NULL,p.legacy_media_retired_at IS NOT NULL,` + managedMediaColumn
+	COALESCE(c.id,''),COALESCE(c.slug,''),COALESCE(c.name,''),COALESCE(c.description,''),COALESCE(c.parent_id,''),COALESCE(c.icon,''),
+	COALESCE(m.id,''),COALESCE(m.slug,''),COALESCE(m.name,''),COALESCE(m.country,''),COALESCE(m.description,''),COALESCE(m.logo,''),
+	COALESCE(b.id,''),COALESCE(b.slug,''),COALESCE(b.name,''),COALESCE(b.manufacturer_id,''),COALESCE(m.name,''),COALESCE(b.description,''),COALESCE(b.logo,''),p.archived_at IS NOT NULL,p.is_draft,p.legacy_media_retired_at IS NOT NULL,` + managedMediaColumn
 
-const productJoins = ` FROM products p JOIN categories c ON c.id=p.category_id JOIN manufacturers m ON m.id=p.manufacturer_id JOIN brands b ON b.id=p.brand_id `
+const productJoins = ` FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN manufacturers m ON m.id=p.manufacturer_id LEFT JOIN brands b ON b.id=p.brand_id `
 
 type scanner interface{ Scan(...any) error }
 
@@ -226,7 +226,7 @@ func scanProduct(row scanner) (domain.Product, error) {
 		&p.Rating, &p.ReviewsCount, &p.Stock, &p.MinimumQuantity, &p.QuantityStep, &p.Featured, &p.CreatedAt,
 		&p.Category.ID, &p.Category.Slug, &p.Category.Name, &p.Category.Description, &p.Category.ParentID, &p.Category.Icon,
 		&p.Manufacturer.ID, &p.Manufacturer.Slug, &p.Manufacturer.Name, &p.Manufacturer.Country, &p.Manufacturer.Description, &p.Manufacturer.Logo,
-		&p.Brand.ID, &p.Brand.Slug, &p.Brand.Name, &p.Brand.ManufacturerID, &p.Brand.Manufacturer, &p.Brand.Description, &p.Brand.Logo, &p.Archived, &p.LegacyMediaRetired, &p.ManagedMedia,
+		&p.Brand.ID, &p.Brand.Slug, &p.Brand.Name, &p.Brand.ManufacturerID, &p.Brand.Manufacturer, &p.Brand.Description, &p.Brand.Logo, &p.Archived, &p.IsDraft, &p.LegacyMediaRetired, &p.ManagedMedia,
 	)
 	if err != nil {
 		return domain.Product{}, err
@@ -246,7 +246,7 @@ func scanProduct(row scanner) (domain.Product, error) {
 
 func productWhere(filter domain.ProductFilter) (string, []any) {
 	// Archived products are withdrawn from sale and absent from every catalog read.
-	conditions := []string{"p.archived_at IS NULL"}
+	conditions := []string{"p.archived_at IS NULL AND NOT p.is_draft"}
 	args := []any{}
 	add := func(value any) string { args = append(args, value); return fmt.Sprintf("$%d", len(args)) }
 	if filter.Query != "" {
@@ -410,8 +410,8 @@ func (s *Store) CatalogFacets(ctx context.Context, filter domain.ProductFilter) 
 		target *[]domain.FacetValue
 	}{
 		{name: "categories", query: "SELECT c.id,c.slug,c.name,count(*)" + productJoins + where + " GROUP BY c.id,c.slug,c.name ORDER BY c.name", target: &result.Categories},
-		{name: "manufacturers", query: "SELECT m.id,m.slug,m.name,count(*)" + productJoins + where + " GROUP BY m.id,m.slug,m.name ORDER BY m.name", target: &result.Manufacturers},
-		{name: "brands", query: "SELECT b.id,b.slug,b.name,count(*)" + productJoins + where + " GROUP BY b.id,b.slug,b.name ORDER BY b.name", target: &result.Brands},
+		{name: "manufacturers", query: "SELECT m.id,m.slug,m.name,count(*)" + productJoins + where + " AND m.id IS NOT NULL GROUP BY m.id,m.slug,m.name ORDER BY m.name", target: &result.Manufacturers},
+		{name: "brands", query: "SELECT b.id,b.slug,b.name,count(*)" + productJoins + where + " AND b.id IS NOT NULL GROUP BY b.id,b.slug,b.name ORDER BY b.name", target: &result.Brands},
 		{name: "series", query: "SELECT p.series,p.series,p.series,count(*)" + productJoins + where + " AND p.series<>'' GROUP BY p.series ORDER BY p.series", target: &result.Series},
 		{name: "tags", query: "SELECT tag.name,tag.name,tag.name,count(*)" + productJoins + " CROSS JOIN LATERAL unnest(p.tags) AS tag(name)" + where + " GROUP BY tag.name ORDER BY tag.name", target: &result.Tags},
 	}
@@ -443,7 +443,7 @@ func (s *Store) queryFacetValues(ctx context.Context, query string, args []any) 
 }
 
 func (s *Store) Product(ctx context.Context, idOrSlug string) (domain.Product, error) {
-	row := s.pool.QueryRow(ctx, "SELECT "+productColumns+productJoins+" WHERE (p.id=$1 OR p.slug=$1 OR lower(p.sku)=lower($1)) AND p.archived_at IS NULL LIMIT 1", idOrSlug)
+	row := s.pool.QueryRow(ctx, "SELECT "+productColumns+productJoins+" WHERE (p.id=$1 OR p.slug=$1 OR lower(p.sku)=lower($1)) AND p.archived_at IS NULL AND NOT p.is_draft LIMIT 1", idOrSlug)
 	p, err := scanProduct(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Product{}, domain.ErrNotFound
@@ -461,7 +461,7 @@ func (s *Store) Suggestions(ctx context.Context, query string, limit int) ([]dom
 	}
 	result := make([]domain.SearchSuggestion, 0, limit)
 	for _, p := range items {
-		suggestion := domain.SearchSuggestion{Type: "product", ID: p.ID, Slug: p.Slug, Title: p.Name, Subtitle: p.Manufacturer.Name + " · " + p.Unit, Image: p.Image}
+		suggestion := domain.SearchSuggestion{Type: "product", ID: p.ID, Slug: p.Slug, Title: p.Name, Subtitle: strings.Trim(strings.Join([]string{p.Manufacturer.Name, p.Unit}, " · "), " ·"), Image: p.Image}
 		if p.ManagedMedia != nil && p.ManagedMedia.Primary != nil {
 			suggestion.Thumbnail = p.ManagedMedia.Primary.ThumbnailURL
 		}
@@ -500,7 +500,7 @@ func (s *Store) productsByID(ctx context.Context, ids []string, includeArchived 
 	if len(ids) == 0 {
 		return map[string]domain.Product{}, nil
 	}
-	rows, err := s.pool.Query(ctx, "SELECT "+productColumns+productJoins+" WHERE p.id=ANY($1) AND ($2 OR p.archived_at IS NULL)", ids, includeArchived)
+	rows, err := s.pool.Query(ctx, "SELECT "+productColumns+productJoins+" WHERE p.id=ANY($1) AND ($2 OR (p.archived_at IS NULL AND NOT p.is_draft))", ids, includeArchived)
 	if err != nil {
 		return nil, err
 	}

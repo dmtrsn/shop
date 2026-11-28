@@ -12,7 +12,7 @@ type CartPatch struct {
 // ValidateCartQuantity uses the same minimum/step rule as cart and checkout.
 // Writers must call it with the product state protected by their mutation lock.
 func ValidateCartQuantity(product Product, quantity int) error {
-	if product.Archived {
+	if !product.Public() {
 		return ErrNotFound
 	}
 	if quantity < 1 {

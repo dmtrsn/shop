@@ -40,7 +40,7 @@ export function CartSkeleton() {
 
 function matches(item: Cart["items"][number], query: string) {
   const { product } = item;
-  return `${product.name} ${product.sku} ${product.manufacturer.name}`.toLocaleLowerCase("ru").includes(query);
+  return `${product.name} ${product.sku} ${product.manufacturer?.name ?? ""}`.toLocaleLowerCase("ru").includes(query);
 }
 
 // Checkout is only a link: it never writes. It is offered for a current,
@@ -236,7 +236,7 @@ export function CartView({ initialSession }: { initialSession: CartRouteSession 
                   {cart.groups.map((group, index) => {
                     const lines = group.items.filter((line) => visible.has(line.product.id));
                     if (!lines.length) return null;
-                    const id = group.manufacturer.id;
+                    const id = group.manufacturer?.id ?? "";
                     const closed = collapsed.has(id);
                     const panel = `cart-group-${index}`;
                     return (
@@ -249,7 +249,7 @@ export function CartView({ initialSession }: { initialSession: CartRouteSession 
                             onClick={() => toggleGroup(id)}
                             type="button"
                           >
-                            <span>{group.manufacturer.name}</span>
+                            <span>{group.manufacturer?.name}</span>
                             <span className={styles.groupMeta}>
                               {positions(lines.length)}
                               {group.subtotalMinor ? ` · выбрано на ${formatMoney(group.subtotalMinor, lines[0].product.currency)}` : ""}

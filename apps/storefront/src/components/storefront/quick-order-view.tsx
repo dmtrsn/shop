@@ -66,7 +66,7 @@ function Products({ manufacturer, cart }: { manufacturer: Manufacturer; cart: Qu
 
   const refreshProduct = useCallback((product: Product) => {
     setLoad((previous) => ({ ...previous, products: previous.products.flatMap((old) => old.id === product.id
-      ? product.manufacturer.id === manufacturer.id ? [product] : [] : [old]).sort(compareProducts) }));
+      ? product.manufacturer?.id === manufacturer.id ? [product] : [] : [old]).sort(compareProducts) }));
   }, [manufacturer.id]);
   const visible = useMemo(() => load.products.filter((product) => matchesProduct(product, query)), [load.products, query]);
   const visibleIDs = useMemo(() => new Set(visible.map((product) => product.id)), [visible]);

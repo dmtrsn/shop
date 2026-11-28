@@ -30,6 +30,7 @@ func (s *Server) registerStaffProductRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/admin/v1/products/{product}", s.staffAuth(http.HandlerFunc(s.staffProduct)))
 	mux.Handle("PUT /api/admin/v1/products/{product}", s.staffAuth(http.HandlerFunc(s.staffUpdateProduct)))
 	mux.Handle("POST /api/admin/v1/products/{product}/archive", s.staffAuth(http.HandlerFunc(s.staffArchiveProduct)))
+	mux.Handle("POST /api/admin/v1/products/{product}/publish", s.staffAuth(http.HandlerFunc(s.staffPublishProduct)))
 	mux.Handle("POST /api/admin/v1/products/{product}/restore", s.staffAuth(http.HandlerFunc(s.staffRestoreProduct)))
 	mux.Handle("GET /api/admin/v1/catalog-options", s.staffAuth(http.HandlerFunc(s.staffCatalogOptions)))
 }
@@ -111,7 +112,7 @@ func (s *Server) staffCreateProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body productBody
-	if err := decodeComplete(w, r, &body, productFields); err != nil {
+	if err := decodeCompleteNullable(w, r, &body, productFields, []string{"categoryId", "manufacturerId", "brandId"}); err != nil {
 		s.writeError(w, r, err)
 		return
 	}
@@ -133,7 +134,7 @@ func (s *Server) staffUpdateProduct(w http.ResponseWriter, r *http.Request) {
 		productBody
 		ExpectedRevision int64 `json:"expectedRevision"`
 	}
-	if err := decodeComplete(w, r, &body, append([]string{"expectedRevision"}, productFields...)); err != nil {
+	if err := decodeCompleteNullable(w, r, &body, append([]string{"expectedRevision"}, productFields...), []string{"categoryId", "manufacturerId", "brandId"}); err != nil {
 		s.writeError(w, r, err)
 		return
 	}
@@ -178,6 +179,7 @@ func (s *Server) staffSetProductArchived(w http.ResponseWriter, r *http.Request,
 // productBody is the staff product document. Every member is required, so
 // an omitted field can never silently reset stock, price or a rule to zero.
 type productBody struct {
+	IsDraft         bool     `json:"isDraft"`
 	Slug            string   `json:"slug"`
 	SKU             string   `json:"sku"`
 	Name            string   `json:"name"`
@@ -203,12 +205,12 @@ type productBody struct {
 	Featured        bool     `json:"featured"`
 }
 
-var productFields = []string{"slug", "sku", "name", "shortName", "description", "priceMinor", "oldPriceMinor", "unit",
+var productFields = []string{"isDraft", "slug", "sku", "name", "shortName", "description", "priceMinor", "oldPriceMinor", "unit",
 	"weightGrams", "categoryId", "manufacturerId", "brandId", "collectionIds", "series", "tags", "badges", "ingredients",
 	"nutrition", "shelfLifeDays", "stock", "minimumQuantity", "quantityStep", "featured"}
 
 func (b productBody) input() domain.ProductInput {
-	return domain.ProductInput{Slug: b.Slug, SKU: b.SKU, Name: b.Name, ShortName: b.ShortName, Description: b.Description,
+	return domain.ProductInput{IsDraft: b.IsDraft, Slug: b.Slug, SKU: b.SKU, Name: b.Name, ShortName: b.ShortName, Description: b.Description,
 		PriceMinor: b.PriceMinor, OldPriceMinor: b.OldPriceMinor, Unit: b.Unit, WeightGrams: b.WeightGrams,
 		CategoryID: b.CategoryID, ManufacturerID: b.ManufacturerID, BrandID: b.BrandID, CollectionIDs: b.CollectionIDs,
 		Series: b.Series, Tags: b.Tags, Badges: b.Badges, Ingredients: b.Ingredients, Nutrition: b.Nutrition,
@@ -262,4 +264,8 @@ func decodeCompleteNullable(w http.ResponseWriter, r *http.Request, target any, 
 		return &domain.ValidationError{Fields: []domain.FieldError{{Field: "body", Message: "Некорректный JSON: " + err.Error()}}}
 	}
 	return nil
+}
+
+func (s *Server) staffPublishProduct(w http.ResponseWriter, r *http.Request) {
+	s.staffSetProductArchived(w, r, application.ProductPublish, s.products.Publish)
 }

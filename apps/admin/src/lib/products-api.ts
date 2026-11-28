@@ -15,6 +15,7 @@ export type AdminProduct = {
   id: string;
   revision: number;
   archived: boolean;
+  isDraft: boolean;
   archivedAt?: string;
   slug: string;
   sku: string;
@@ -28,9 +29,9 @@ export type AdminProduct = {
   weightGrams: number;
   image: string;
   gallery: string[];
-  category: Reference;
-  manufacturer: Reference;
-  brand: Reference;
+  category: Reference | null;
+  manufacturer: Reference | null;
+  brand: Reference | null;
   collections: Reference[];
   series: string;
   tags: string[];
@@ -56,6 +57,7 @@ export type ProductQuery = { q: string; status: ProductStatus; page: number; lim
 
 /** The B1 write document: every member is required. */
 export type ProductPayload = {
+  isDraft: boolean;
   slug: string;
   sku: string;
   name: string;
@@ -107,8 +109,8 @@ export function parseProduct(body: unknown): AdminProduct | null {
   if (!textFields.every((key) => typeof body[key] === "string") || !numberFields.every((key) => Number.isSafeInteger(body[key]) || (key === "rating" && typeof body[key] === "number"))) {
     return null;
   }
-  if (typeof body.archived !== "boolean" || typeof body.featured !== "boolean" || typeof body.legacyMediaRetired !== "boolean" || !strings(body.gallery) || !strings(body.tags) || !strings(body.badges)) return null;
-  if (!isReference(body.category) || !isReference(body.manufacturer) || !isReference(body.brand) || !Array.isArray(body.collections) || !body.collections.every(isReference)) {
+  if (typeof body.isDraft !== "boolean" || typeof body.archived !== "boolean" || typeof body.featured !== "boolean" || typeof body.legacyMediaRetired !== "boolean" || !strings(body.gallery) || !strings(body.tags) || !strings(body.badges)) return null;
+  if (!(body.category === null || isReference(body.category)) || !(body.manufacturer === null || isReference(body.manufacturer)) || !(body.brand === null || isReference(body.brand)) || !Array.isArray(body.collections) || !body.collections.every(isReference)) {
     return null;
   }
   if (body.archivedAt !== undefined && typeof body.archivedAt !== "string") return null;
@@ -182,4 +184,8 @@ export function thumbnailOf(item: MediaItem): string | undefined {
 }
 function isManagedMedia(value: unknown): value is ManagedMedia {
  return isRecord(value) && (value.primary === null || isMediaItem(value.primary)) && Array.isArray(value.gallery) && value.gallery.every(isMediaItem);
+}
+
+export function publishProduct(id: string, expectedRevision: number, auth: MutationAuth): Promise<ApiResult<AdminProduct>> {
+  return adminRequest(`${productPath(id)}/publish`, parseProduct, { method: "POST", body: { expectedRevision }, auth });
 }

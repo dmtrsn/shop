@@ -11,8 +11,8 @@ import { ProductOffer } from "./product-offer";
 import styles from "./catalog.module.css";
 
 function productLineage(product: Product): string {
-  const values = [product.manufacturer.name];
-  if (product.brand.name && product.brand.name !== product.manufacturer.name) {
+  const values: string[] = product.manufacturer ? [product.manufacturer.name] : [];
+  if (product.brand?.name && product.brand.name !== product.manufacturer?.name) {
     values.push(product.brand.name);
   }
   if (product.series) values.push(product.series);

@@ -80,7 +80,7 @@ func PlanRepeatV2(order Order, input RepeatV2Input, products map[string]Product,
 			return RepeatReceipt{}, nil, ErrRepeatChanged
 		}
 		p, ok := products[source.ProductID]
-		if !ok || p.ID != item.ProductID || p.PriceMinor != *item.ExpectedUnitPriceMinor || p.Currency != item.ExpectedCurrency || p.MinimumQuantity != item.ExpectedMinimumQuantity || p.QuantityStep != item.ExpectedQuantityStep || existing[p.ID] != *item.ExpectedExistingCartQuantity {
+		if !ok || !p.Public() || p.PriceMinor <= 0 || p.ID != item.ProductID || p.PriceMinor != *item.ExpectedUnitPriceMinor || p.Currency != item.ExpectedCurrency || p.MinimumQuantity != item.ExpectedMinimumQuantity || p.QuantityStep != item.ExpectedQuantityStep || existing[p.ID] != *item.ExpectedExistingCartQuantity {
 			return RepeatReceipt{}, nil, ErrRepeatChanged
 		}
 		additions[p.ID] += int64(item.Quantity)

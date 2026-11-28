@@ -58,7 +58,7 @@ describe("product editor", () => {
       const brand = await screen.findByLabelText("Бренд");
       expect(brand).toBeDisabled();
       await user.selectOptions(screen.getByLabelText("Производитель"), "m-choco");
-      expect(within(brand).getAllByRole("option").map((option) => option.textContent)).toEqual(["Выберите бренд", "Atelier Noir"]);
+      expect(within(brand).getAllByRole("option").map((option) => option.textContent)).toEqual(["Без бренда", "Atelier Noir"]);
       await user.selectOptions(brand, "b-noir");
       await user.selectOptions(screen.getByLabelText("Производитель"), "m-caffarel");
       expect(brand).toHaveValue("");
@@ -89,7 +89,7 @@ describe("product editor", () => {
       await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/products/${created.id}?created=1`));
       const [call] = api.called("POST /api/admin/v1/products");
       expect(call.body).toEqual({
-        slug: "milk-bar", sku: "MLK-1", name: "Молочный шоколад", shortName: "", description: "", priceMinor: 19990, oldPriceMinor: 24990,
+        isDraft: false, slug: "milk-bar", sku: "MLK-1", name: "Молочный шоколад", shortName: "", description: "", priceMinor: 19990, oldPriceMinor: 24990,
         unit: "плитка 100 г", weightGrams: 0, categoryId: "cat-bars", manufacturerId: "m-choco", brandId: "b-noir", collectionIds: ["col-gifts"],
         series: "", tags: ["орехи", "подарок"], badges: [], ingredients: "", nutrition: "", shelfLifeDays: 0, stock: 12, minimumQuantity: 2,
         quantityStep: 2, featured: false,
@@ -341,4 +341,26 @@ describe("product editor", () => {
       expect(screen.getByText("Подборок нет.")).toBeInTheDocument();
     });
   });
+});
+
+it("publishes a saved draft only through the explicit revisioned action", async () => {
+ const draft=product({isDraft:true,manufacturer:null,brand:null});
+ const api=mockApi({"GET /api/admin/v1/catalog-options":options,[`GET ${PRODUCT}`]:json(draft),[`POST ${PRODUCT}/publish`]:json({...draft,isDraft:false,revision:8})});
+ renderEditor("p01");
+ expect(await screen.findByText("Черновик",{selector:"p"})).toBeInTheDocument();
+ expect(screen.getByLabelText("Черновик")).toBeDisabled();
+ await userEvent.setup().click(screen.getByRole("button",{name:"Опубликовать"}));
+ expect(await screen.findByText("Товар опубликован.")).toBeInTheDocument();
+ expect(api.called(`POST ${PRODUCT}/publish`)[0].body).toEqual({expectedRevision:7});
+ expect(api.called(`PUT ${PRODUCT}`)).toHaveLength(0);
+});
+
+it("restores an archived draft without publishing it", async () => {
+ const draft=product({isDraft:true,archived:true});
+ const api=mockApi({"GET /api/admin/v1/catalog-options":options,[`GET ${PRODUCT}`]:json(draft),[`POST ${PRODUCT}/restore`]:json({...draft,archived:false,revision:8})});
+ renderEditor("p01");
+ await userEvent.setup().click(await screen.findByRole("button",{name:"Восстановить черновик"}));
+ expect(await screen.findByText("Товар восстановлен как черновик. Ревизия 8.")).toBeInTheDocument();
+ expect(screen.getByRole("button",{name:"Опубликовать"})).toBeInTheDocument();
+ expect(api.called(`POST ${PRODUCT}/publish`)).toHaveLength(0);
 });

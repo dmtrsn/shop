@@ -16,6 +16,7 @@ var ErrStaleRevision = errors.New("revision is stale")
 // ProductInput is every field staff set on create and replace on update.
 // Rating, reviews, currency and media are not staff-editable here.
 type ProductInput struct {
+	IsDraft         bool
 	Slug            string
 	SKU             string
 	Name            string
@@ -55,6 +56,7 @@ type Reference struct {
 // AdminProduct is the staff view of a product, archived or not. Image and
 // gallery are the read-only legacy columns; managed media replaces them.
 type AdminProduct struct {
+	IsDraft         bool          `json:"isDraft"`
 	ManagedMedia    *ManagedMedia `json:"managedMedia,omitempty"`
 	ID              string        `json:"id"`
 	Revision        int64         `json:"revision"`
@@ -165,7 +167,7 @@ func QuantityAllowed(quantity, minimum, step int) bool {
 // on the locked rows.
 func CartLineIssue(product Product, quantity int) string {
 	switch {
-	case product.Archived:
+	case !product.Public():
 		return "Товар больше не продаётся"
 	case product.Stock == 0:
 		return "Нет в наличии"

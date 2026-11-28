@@ -23,7 +23,7 @@ export function managedProduct(id = "p01", digit = "a") {
 export function favoriteResponse(...items: Product[]): Favorites {
   const groups: Favorites["groups"] = [];
   for (const product of items) {
-    let group = groups.find((g) => g.manufacturer.id === product.manufacturer.id);
+    let group = groups.find((g) => g.manufacturer?.id === product.manufacturer?.id);
     if (!group) { group = { manufacturer: product.manufacturer, products: [] }; groups.push(group); }
     group.products.push(product);
   }

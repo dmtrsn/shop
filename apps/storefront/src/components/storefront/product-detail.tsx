@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { Container } from "@/components/ui/container";
 import { Panel } from "@/components/ui/panel";
@@ -25,9 +25,9 @@ function productImages(product: Product): GalleryImage[] {
 
 export function ProductDetail({ product }: ProductDetailProps) {
   const attributes: Array<[string, ReactNode] | undefined> = [
-    ["Категория", <Link href={categoryUrl(product.category.slug)} key="category">{product.category.name}</Link>],
-    ["Производитель", product.manufacturer.name],
-    ["Бренд", product.brand.name],
+    product.category ? ["Категория", <Link href={categoryUrl(product.category.slug)} key="category">{product.category.name}</Link>] : undefined,
+    product.manufacturer ? ["Производитель", product.manufacturer.name] : undefined,
+    product.brand ? ["Бренд", product.brand.name] : undefined,
     product.series ? ["Серия", product.series] : undefined,
     product.ingredients ? ["Состав", product.ingredients] : undefined,
     product.nutrition ? ["Пищевая ценность", product.nutrition] : undefined,
@@ -52,18 +52,10 @@ export function ProductDetail({ product }: ProductDetailProps) {
             <ProductGallery images={productImages(product)} productName={product.name} />
 
             <div className={styles.productInfo}>
-              <p className={styles.eyebrow}>{product.category.name}</p>
+              <p className={styles.eyebrow}>{product.category?.name}</p>
               <h1>{product.name}</h1>
               <p aria-label="Производитель, бренд и серия" className={styles.lineage}>
-                <span>{product.manufacturer.name}</span>
-                <span aria-hidden="true">·</span>
-                <span>{product.brand.name}</span>
-                {product.series ? (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>{product.series}</span>
-                  </>
-                ) : null}
+                {[product.manufacturer?.name, product.brand?.name, product.series].filter(Boolean).map((name,index) => <Fragment key={index}>{index ? <span aria-hidden="true">·</span> : null}<span>{name}</span></Fragment>)}
               </p>
               <ProductBadges badges={product.badges} className={styles.badges} limit={product.badges.length} />
 

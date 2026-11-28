@@ -207,3 +207,10 @@ describe("ProductDetail", () => {
     expect(screen.getByRole("img", { name: `Нет изображения: ${product.name}` })).toBeInTheDocument();
   });
 });
+
+it("omits absent manufacturer and brand without inventing names or links", () => {
+  const {container}=render(<ProductDetail product={{...product,manufacturer:null,brand:null}} />);
+  expect(screen.getByRole("heading",{level:1,name:product.name})).toBeInTheDocument();
+  expect(screen.queryByText("Choco Atelier")).toBeNull();
+  expect(container.querySelector('[href*="undefined"]')).toBeNull();
+});

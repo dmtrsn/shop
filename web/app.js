@@ -298,8 +298,8 @@
 
   function normalizeProduct(raw) {
     const demo = DEMO.products.find(item => String(item.id) === String(raw.id)) || {};
-    const category = raw.categoryId ?? raw.category_id ?? raw.category?.id ?? demo.categoryId;
-    const manufacturer = raw.manufacturerId ?? raw.manufacturer_id ?? raw.manufacturer?.id ?? demo.manufacturerId;
+    const category = raw.category === null ? "" : raw.categoryId ?? raw.category_id ?? raw.category?.id ?? demo.categoryId;
+    const manufacturer = raw.manufacturer === null ? "" : raw.manufacturerId ?? raw.manufacturer_id ?? raw.manufacturer?.id ?? demo.manufacturerId;
     const priceMinor = Number(raw.priceMinor ?? raw.price_minor ?? raw.price ?? demo.priceMinor ?? 0);
     const oldPriceMinor = Number(raw.oldPriceMinor ?? raw.old_price_minor ?? demo.oldPriceMinor ?? 0);
     const badges = raw.badges ?? [];
@@ -313,8 +313,8 @@
       id: raw.id ?? demo.id,
       slug: raw.slug ?? demo.slug ?? String(raw.id),
       name: raw.name ?? raw.title ?? demo.name ?? "Товар",
-      categoryId: String(category ?? "chocolate"),
-      manufacturerId: String(manufacturer ?? "volga"),
+      categoryId: String(category ?? ""),
+      manufacturerId: String(manufacturer ?? ""),
       series: raw.series?.name ?? raw.series ?? raw.collectionName ?? demo.series ?? "Основная серия",
       weight: raw.weight ?? (raw.weightGrams ? `${raw.weightGrams} г` : raw.unit) ?? demo.weight ?? "1 шт.",
       priceMinor,
@@ -323,9 +323,9 @@
       tags: [...new Set(tags)],
       rating: Number(raw.rating ?? demo.rating ?? 4.7),
       art: raw.art ?? demo.art ?? ["box", "#ddd8cc", "#4c433a", "С"],
-      brand: raw.brand ?? demo.brand,
-      manufacturerName: raw.manufacturer?.name ?? demo.manufacturerName,
-      categoryName: raw.category?.name ?? demo.categoryName
+      brand: raw.brand === null ? null : raw.brand ?? demo.brand,
+      manufacturerName: raw.manufacturer === null ? "" : raw.manufacturer?.name ?? demo.manufacturerName,
+      categoryName: raw.category === null ? "" : raw.category?.name ?? demo.categoryName
     };
   }
 
@@ -456,7 +456,7 @@
   }
 
   function manufacturerName(product) {
-    return manufacturerById(product.manufacturerId)?.name || product.manufacturerName || "Мануфактура";
+    return manufacturerById(product.manufacturerId)?.name || product.manufacturerName || "";
   }
 
   function categoryName(product) {
@@ -1201,7 +1201,7 @@
     const art = artVars(product);
     const favorite = state.favorites.some(id => String(id) === String(product.id));
     const cartItem = state.cart.find(item => String(item.productId) === String(product.id));
-    openModal(`<div class="modal-head"><div><span class="product-brand">${escapeHTML(manufacturerName(product))} · ${escapeHTML(product.series)}</span><h2>Карточка товара</h2></div><button class="close-button" data-action="close-overlay" aria-label="Закрыть">${icon("close")}</button></div><div class="modal-body"><div class="product-detail"><div class="product-detail-art" style="${art.style}">${productArt(product)}${(product.tags || []).filter(tag => ["new", "sale", "hit"].includes(tag)).map(tag => `<span class="product-badge ${tag}" style="position:relative;z-index:2;display:inline-block;margin:14px 0 0 14px">${escapeHTML(tagLabel(tag))}</span>`).join("")}</div><div class="product-detail-info"><span class="eyebrow">${escapeHTML(categoryName(product))}</span><h2>${escapeHTML(product.name)}</h2><p>${escapeHTML(product.description || "Выразительный вкус, аккуратная текстура и понятный состав. Свежая партия напрямую от производителя.")}</p><div class="detail-facts"><div class="detail-fact"><strong>${escapeHTML(product.weight)}</strong><span>Вес упаковки</span></div><div class="detail-fact"><strong>★ ${product.rating.toFixed(1)}</strong><span>Оценка покупателей</span></div><div class="detail-fact"><strong>${product.stock > 0 ? `${product.stock} шт.` : "Нет"}</strong><span>В наличии</span></div></div><div class="profile-row"><span>Производитель</span><button class="text-link" data-manufacturer="${escapeHTML(product.manufacturerId)}">${escapeHTML(manufacturerName(product))} →</button></div>${product.brand?.name ? `<div class="profile-row"><span>Бренд</span><strong>${escapeHTML(product.brand.name)}</strong></div>` : ""}<div class="profile-row"><span>Серия</span><strong>${escapeHTML(product.series)}</strong></div><div class="detail-buy"><div class="price">${money(product.priceMinor)}${product.oldPriceMinor ? `<span class="old-price">${money(product.oldPriceMinor)}</span>` : ""}</div><div style="display:flex;gap:8px"><button class="favorite-button ${favorite ? "active" : ""}" style="position:static;border:1px solid var(--line)" data-favorite="${escapeHTML(product.id)}" aria-label="${favorite ? "Убрать из избранного" : "Добавить в избранное"}" aria-pressed="${favorite}">${icon(favorite ? "heart-fill" : "heart")}</button><button class="button-dark" data-add-cart="${escapeHTML(product.id)}" ${product.stock <= 0 ? "disabled" : ""}>${cartItem ? `${icon("check")} В корзине · ${cartItem.quantity}` : `${icon("bag")} В корзину`}</button></div></div></div></div></div>`, "product-modal");
+    openModal(`<div class="modal-head"><div><span class="product-brand">${escapeHTML(manufacturerName(product))} · ${escapeHTML(product.series)}</span><h2>Карточка товара</h2></div><button class="close-button" data-action="close-overlay" aria-label="Закрыть">${icon("close")}</button></div><div class="modal-body"><div class="product-detail"><div class="product-detail-art" style="${art.style}">${productArt(product)}${(product.tags || []).filter(tag => ["new", "sale", "hit"].includes(tag)).map(tag => `<span class="product-badge ${tag}" style="position:relative;z-index:2;display:inline-block;margin:14px 0 0 14px">${escapeHTML(tagLabel(tag))}</span>`).join("")}</div><div class="product-detail-info"><span class="eyebrow">${escapeHTML(categoryName(product))}</span><h2>${escapeHTML(product.name)}</h2><p>${escapeHTML(product.description || "Выразительный вкус, аккуратная текстура и понятный состав. Свежая партия напрямую от производителя.")}</p><div class="detail-facts"><div class="detail-fact"><strong>${escapeHTML(product.weight)}</strong><span>Вес упаковки</span></div><div class="detail-fact"><strong>★ ${product.rating.toFixed(1)}</strong><span>Оценка покупателей</span></div><div class="detail-fact"><strong>${product.stock > 0 ? `${product.stock} шт.` : "Нет"}</strong><span>В наличии</span></div></div>${product.manufacturerId ? `<div class="profile-row"><span>Производитель</span><button class="text-link" data-manufacturer="${escapeHTML(product.manufacturerId)}">${escapeHTML(manufacturerName(product))} →</button></div>` : ""}${product.brand?.name ? `<div class="profile-row"><span>Бренд</span><strong>${escapeHTML(product.brand.name)}</strong></div>` : ""}<div class="profile-row"><span>Серия</span><strong>${escapeHTML(product.series)}</strong></div><div class="detail-buy"><div class="price">${money(product.priceMinor)}${product.oldPriceMinor ? `<span class="old-price">${money(product.oldPriceMinor)}</span>` : ""}</div><div style="display:flex;gap:8px"><button class="favorite-button ${favorite ? "active" : ""}" style="position:static;border:1px solid var(--line)" data-favorite="${escapeHTML(product.id)}" aria-label="${favorite ? "Убрать из избранного" : "Добавить в избранное"}" aria-pressed="${favorite}">${icon(favorite ? "heart-fill" : "heart")}</button><button class="button-dark" data-add-cart="${escapeHTML(product.id)}" ${product.stock <= 0 ? "disabled" : ""}>${cartItem ? `${icon("check")} В корзине · ${cartItem.quantity}` : `${icon("bag")} В корзину`}</button></div></div></div></div></div>`, "product-modal");
   }
 
   function openFilters() {

@@ -422,3 +422,10 @@ describe("quantity editor", () => {
     expect(input).toHaveValue("7");
   });
 });
+
+it("renders a cart product and group without manufacturer or brand",async()=>{
+ const product=favoriteProduct("p01",{manufacturer:null,brand:null});
+ const {container}=await openCart(cartResponse({...cartItem(),product}));
+ expect(screen.getByRole("link",{name:product.name})).toBeInTheDocument();
+ expect(container.querySelector('[href*="undefined"]')).toBeNull();
+});

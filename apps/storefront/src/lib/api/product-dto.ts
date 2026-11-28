@@ -22,9 +22,9 @@ export type Product = {
   gallery: string[];
   /** Original URL -> smaller derived copy (ADR 022); read only through thumbnailFor. */
   thumbnails?: Record<string, string>;
-  category: ProductEntity;
-  manufacturer: ProductEntity & { country: string };
-  brand: ProductEntity & { manufacturerId: string; manufacturer: string };
+  category: ProductEntity | null;
+  manufacturer: (ProductEntity & { country: string }) | null;
+  brand: (ProductEntity & { manufacturerId: string; manufacturer: string }) | null;
   series?: string;
   tags: string[];
   badges: string[];
@@ -120,9 +120,9 @@ export function thumbnailFor(product: Pick<Product, "thumbnails">, url: string):
 export function parseProduct(value: unknown): Product {
   if (!isRecord(value)) throw new Error("product must be an object");
 
-  const category = entity(value.category, "category");
-  const manufacturer = entity(value.manufacturer, "manufacturer");
-  const brand = entity(value.brand, "brand");
+  const category = value.category === null ? null : entity(value.category, "category");
+  const manufacturer = value.manufacturer === null ? null : entity(value.manufacturer, "manufacturer");
+  const brand = value.brand === null ? null : entity(value.brand, "brand");
   const currency = requiredString(value, "currency");
   if (!/^[A-Z]{3}$/.test(currency)) throw new Error("currency must be an ISO-style code");
 
@@ -144,13 +144,13 @@ export function parseProduct(value: unknown): Product {
     gallery: stringArray(value, "gallery"),
     thumbnails: parseThumbnails(value.managedMedia),
     category,
-    manufacturer: {
+    manufacturer: manufacturer === null ? null : {
       id: manufacturer.id,
       slug: manufacturer.slug,
       name: manufacturer.name,
       country: requiredString(manufacturer, "country"),
     },
-    brand: {
+    brand: brand === null ? null : {
       id: brand.id,
       slug: brand.slug,
       name: brand.name,

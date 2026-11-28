@@ -74,7 +74,7 @@ func productHandler(t *testing.T, products *testProductStore) (http.Handler, *te
 }
 
 func productJSON(extra string) string {
-	body := `{"slug":"dark-bar","sku":"DRK-1","name":"Тёмный","shortName":"","description":"","priceMinor":48900,"oldPriceMinor":0,` +
+	body := `{"isDraft":false,"slug":"dark-bar","sku":"DRK-1","name":"Тёмный","shortName":"","description":"","priceMinor":48900,"oldPriceMinor":0,` +
 		`"unit":"плитка","weightGrams":90,"categoryId":"cat-bars","manufacturerId":"m-choco","brandId":"b-atelier-noir","collectionIds":[],` +
 		`"series":"","tags":[],"badges":[],"ingredients":"","nutrition":"","shelfLifeDays":0,"stock":5,"minimumQuantity":1,"quantityStep":1,"featured":false`
 	if extra != "" {
@@ -263,4 +263,8 @@ func TestCatalogOptionsNeedTheStaffSession(t *testing.T) {
 	if rec := call(handler, "POST", "/api/admin/v1/catalog-options", "", map[string]string{"Cookie": staffCookie}); rec.Code != 405 && rec.Code != 404 {
 		t.Fatalf("catalog options accepted a write: %d", rec.Code)
 	}
+}
+
+func (s *testProductStore) PublishProduct(_ context.Context, m domain.StaffMutation, _ string, r int64) (domain.AdminProduct, error) {
+	return s.record(m, r, domain.ProductInput{})
 }

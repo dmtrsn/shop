@@ -32,11 +32,11 @@ type rowQuerier interface {
 
 const adminProductColumns = `
 	p.id,p.revision,p.archived_at,p.slug,p.sku,p.name,p.short_name,p.description,p.price_minor,p.old_price_minor,
-	p.currency,p.unit,p.weight_grams,p.image,p.gallery,c.id,c.name,m.id,m.name,b.id,b.name,
+	p.currency,p.unit,p.weight_grams,p.image,p.gallery,COALESCE(c.id,''),COALESCE(c.name,''),COALESCE(m.id,''),COALESCE(m.name,''),COALESCE(b.id,''),COALESCE(b.name,''),
 	COALESCE((SELECT array_agg(co.id ORDER BY co.sort_order,co.name,co.id) FROM collection_products cp JOIN collections co ON co.id=cp.collection_id WHERE cp.product_id=p.id),'{}'),
 	COALESCE((SELECT array_agg(co.name ORDER BY co.sort_order,co.name,co.id) FROM collection_products cp JOIN collections co ON co.id=cp.collection_id WHERE cp.product_id=p.id),'{}'),
 	p.series,p.tags,p.badges,p.ingredients,p.nutrition,p.shelf_life_days,p.rating,p.reviews_count,p.stock,
-	p.minimum_quantity,p.quantity_step,p.featured,p.created_at,p.updated_at,p.legacy_media_retired_at IS NOT NULL,` + managedMediaColumn
+	p.minimum_quantity,p.quantity_step,p.featured,p.created_at,p.updated_at,p.is_draft,p.legacy_media_retired_at IS NOT NULL,` + managedMediaColumn
 
 func scanAdminProduct(row scanner) (domain.AdminProduct, error) {
 	var p domain.AdminProduct
@@ -45,7 +45,7 @@ func scanAdminProduct(row scanner) (domain.AdminProduct, error) {
 	err := row.Scan(&p.ID, &p.Revision, &archived, &p.Slug, &p.SKU, &p.Name, &p.ShortName, &p.Description, &p.PriceMinor, &p.OldPriceMinor,
 		&p.Currency, &p.Unit, &p.WeightGrams, &p.Image, &p.Gallery, &p.Category.ID, &p.Category.Name, &p.Manufacturer.ID, &p.Manufacturer.Name,
 		&p.Brand.ID, &p.Brand.Name, &collectionIDs, &collectionNames, &p.Series, &p.Tags, &p.Badges, &p.Ingredients, &p.Nutrition,
-		&p.ShelfLifeDays, &p.Rating, &p.ReviewsCount, &p.Stock, &p.MinimumQuantity, &p.QuantityStep, &p.Featured, &p.CreatedAt, &p.UpdatedAt, &p.LegacyMediaRetired, &p.ManagedMedia)
+		&p.ShelfLifeDays, &p.Rating, &p.ReviewsCount, &p.Stock, &p.MinimumQuantity, &p.QuantityStep, &p.Featured, &p.CreatedAt, &p.UpdatedAt, &p.IsDraft, &p.LegacyMediaRetired, &p.ManagedMedia)
 	if err != nil {
 		return domain.AdminProduct{}, err
 	}
@@ -134,18 +134,21 @@ func escapeLike(value string) string {
 func (s *Store) CreateProduct(ctx context.Context, mutation domain.StaffMutation, product domain.NewProduct) (domain.AdminProduct, error) {
 	var result domain.AdminProduct
 	_, err := s.InStaffMutation(ctx, mutation, func(ctx context.Context, tx StaffTx) (domain.AuditTarget, error) {
-		in := product.Input
+		in, validationErr := domain.ValidateProductInput(product.Input)
+		if validationErr != nil {
+			return domain.AuditTarget{}, validationErr
+		}
 		if err := checkProductWrite(ctx, tx, product.ID, in); err != nil {
 			return domain.AuditTarget{}, err
 		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO products(id,slug,sku,name,short_name,description,price_minor,old_price_minor,unit,weight_grams,
 				category_id,manufacturer_id,brand_id,series,tags,badges,ingredients,nutrition,shelf_life_days,stock,
-				minimum_quantity,quantity_step,featured)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+				minimum_quantity,quantity_step,featured,is_draft)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,''),NULLIF($12,''),NULLIF($13,''),$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
 			product.ID, in.Slug, in.SKU, in.Name, in.ShortName, in.Description, in.PriceMinor, in.OldPriceMinor, in.Unit, in.WeightGrams,
 			in.CategoryID, in.ManufacturerID, in.BrandID, in.Series, in.Tags, in.Badges, in.Ingredients, in.Nutrition, in.ShelfLifeDays, in.Stock,
-			in.MinimumQuantity, in.QuantityStep, in.Featured)
+			in.MinimumQuantity, in.QuantityStep, in.Featured, in.IsDraft)
 		if err != nil {
 			return domain.AuditTarget{}, productWriteError("create product", err)
 		}
@@ -164,23 +167,35 @@ func (s *Store) CreateProduct(ctx context.Context, mutation domain.StaffMutation
 }
 
 func (s *Store) UpdateProduct(ctx context.Context, mutation domain.StaffMutation, id string, expectedRevision int64, in domain.ProductInput) (domain.AdminProduct, error) {
+	var validationErr error
+	in, validationErr = domain.ValidateProductInput(in)
+	if validationErr != nil {
+		return domain.AdminProduct{}, validationErr
+	}
 	var result domain.AdminProduct
 	_, err := s.InStaffMutation(ctx, mutation, func(ctx context.Context, tx StaffTx) (domain.AuditTarget, error) {
 		if _, err := lockProductRevision(ctx, tx, id, expectedRevision); err != nil {
 			return domain.AuditTarget{}, err
+		}
+		var draft bool
+		if err := tx.QueryRow(ctx, "SELECT is_draft FROM products WHERE id=$1", id).Scan(&draft); err != nil {
+			return domain.AuditTarget{}, err
+		}
+		if draft && !in.IsDraft {
+			return domain.AuditTarget{}, &domain.ValidationError{Fields: []domain.FieldError{{Field: "isDraft", Message: "Используйте явную публикацию"}}}
 		}
 		if err := checkProductWrite(ctx, tx, id, in); err != nil {
 			return domain.AuditTarget{}, err
 		}
 		_, err := tx.Exec(ctx, `
 			UPDATE products SET slug=$2,sku=$3,name=$4,short_name=$5,description=$6,price_minor=$7,old_price_minor=$8,unit=$9,
-				weight_grams=$10,category_id=$11,manufacturer_id=$12,brand_id=$13,series=$14,tags=$15,badges=$16,ingredients=$17,
-				nutrition=$18,shelf_life_days=$19,stock=$20,minimum_quantity=$21,quantity_step=$22,featured=$23,
+				weight_grams=$10,category_id=NULLIF($11,''),manufacturer_id=NULLIF($12,''),brand_id=NULLIF($13,''),series=$14,tags=$15,badges=$16,ingredients=$17,
+				nutrition=$18,shelf_life_days=$19,stock=$20,minimum_quantity=$21,quantity_step=$22,featured=$23,is_draft=$24,
 				revision=revision+1,updated_at=now()
 			WHERE id=$1`,
 			id, in.Slug, in.SKU, in.Name, in.ShortName, in.Description, in.PriceMinor, in.OldPriceMinor, in.Unit,
 			in.WeightGrams, in.CategoryID, in.ManufacturerID, in.BrandID, in.Series, in.Tags, in.Badges, in.Ingredients,
-			in.Nutrition, in.ShelfLifeDays, in.Stock, in.MinimumQuantity, in.QuantityStep, in.Featured)
+			in.Nutrition, in.ShelfLifeDays, in.Stock, in.MinimumQuantity, in.QuantityStep, in.Featured, in.IsDraft)
 		if err != nil {
 			return domain.AuditTarget{}, productWriteError("update product", err)
 		}
@@ -261,7 +276,7 @@ func checkProductWrite(ctx context.Context, tx StaffTx, id string, in domain.Pro
 		category, manufacturer, brand string
 		collections                   []string
 	}
-	err := tx.QueryRow(ctx, `SELECT category_id,manufacturer_id,brand_id,ARRAY(SELECT collection_id FROM collection_products WHERE product_id=$1)
+	err := tx.QueryRow(ctx, `SELECT COALESCE(category_id,''),COALESCE(manufacturer_id,''),COALESCE(brand_id,''),ARRAY(SELECT collection_id FROM collection_products WHERE product_id=$1)
 		FROM products WHERE id=$1`, id).Scan(&current.category, &current.manufacturer, &current.brand, &current.collections)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("read product references: %w", err)
@@ -271,6 +286,9 @@ func checkProductWrite(ctx context.Context, tx StaffTx, id string, in domain.Pro
 		fields = append(fields, domain.FieldError{Field: field, Message: message})
 	}
 	reference := func(table, columns, field, value, currentValue, missing, archivedMessage string, into ...any) (bool, error) {
+		if value == "" {
+			return false, nil
+		}
 		exists, archived, err := lockReference(ctx, tx, table, columns, value, into...)
 		switch {
 		case err != nil:
@@ -451,4 +469,58 @@ func (s *Store) AdminCatalogOptions(ctx context.Context) (domain.CatalogOptions,
 		}
 	}
 	return options, nil
+}
+
+// PublishProduct shares the mutation/audit transaction and checkout's product
+// lock. I2-B must extend this with imported provenance/evidence guards before
+// enabling imports; no imported products or bindings exist in I2-A.
+func (s *Store) PublishProduct(ctx context.Context, mutation domain.StaffMutation, id string, expectedRevision int64) (domain.AdminProduct, error) {
+	if mutation.Action() != domain.AuditAction("product.publish") {
+		return domain.AdminProduct{}, domain.ErrForbidden
+	}
+	var result domain.AdminProduct
+	_, err := s.InStaffMutation(ctx, mutation, func(ctx context.Context, tx StaffTx) (domain.AuditTarget, error) {
+		if _, err := lockProductRevision(ctx, tx, id, expectedRevision); err != nil {
+			return domain.AuditTarget{}, err
+		}
+		current, err := adminProduct(ctx, tx, id)
+		if err != nil {
+			return domain.AuditTarget{}, err
+		}
+		if !current.IsDraft || current.Archived {
+			return domain.AuditTarget{}, domain.ErrConflict
+		}
+		in := current.Input()
+		in.IsDraft = false
+		in, err = domain.ValidateProductInput(in)
+		if err != nil {
+			return domain.AuditTarget{}, err
+		}
+		if err = checkProductWrite(ctx, tx, id, in); err != nil {
+			return domain.AuditTarget{}, err
+		}
+		// Existing archived references may be retained during edits, but publication
+		// requires active references. They are already share-locked in normal order.
+		for _, ref := range []struct{ table, id, field string }{{"categories", in.CategoryID, "categoryId"}, {"manufacturers", in.ManufacturerID, "manufacturerId"}, {"brands", in.BrandID, "brandId"}} {
+			if ref.id == "" {
+				continue
+			}
+			var archived bool
+			if err := tx.QueryRow(ctx, "SELECT archived_at IS NOT NULL FROM "+ref.table+" WHERE id=$1", ref.id).Scan(&archived); err != nil {
+				return domain.AuditTarget{}, err
+			}
+			if archived {
+				return domain.AuditTarget{}, &domain.ValidationError{Fields: []domain.FieldError{{Field: ref.field, Message: "Справочник в архиве"}}}
+			}
+		}
+		if _, err = tx.Exec(ctx, `UPDATE products SET is_draft=false,revision=revision+1,updated_at=now() WHERE id=$1`, id); err != nil {
+			return domain.AuditTarget{}, err
+		}
+		result, err = adminProduct(ctx, tx, id)
+		return domain.AuditTarget{Type: "product", ID: id}, err
+	})
+	if err != nil {
+		return domain.AdminProduct{}, err
+	}
+	return result, nil
 }

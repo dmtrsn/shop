@@ -41,7 +41,7 @@ type Focus = "notice" | "deliveryAddress" | "comment" | "check" | null;
 function reviewOf(cart: Cart): Review {
   const lines = cart.items.filter((line) => line.selected).map((line): ReviewLine => ({
     productId: line.product.id, name: line.product.name, sku: line.product.sku,
-    manufacturer: line.product.manufacturer.name, currency: line.product.currency, quantity: line.quantity,
+    manufacturer: line.product.manufacturer?.name ?? "", currency: line.product.currency, quantity: line.quantity,
     unitPriceMinor: line.product.priceMinor, lineTotalMinor: line.lineTotalMinor,
     ...(line.issue ? { issue: line.issue } : {}),
   }));

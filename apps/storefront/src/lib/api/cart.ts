@@ -83,18 +83,18 @@ export function parseCart(body: unknown): Cart {
   const grouped = new Set<string>();
   const manufacturers = new Set<string>();
   const groups = body.groups.map((raw): CartGroup => {
-    if (!isRecord(raw) || !isRecord(raw.manufacturer) || !Array.isArray(raw.items)) {
+    if (!isRecord(raw) || (raw.manufacturer !== null && !isRecord(raw.manufacturer)) || !Array.isArray(raw.items)) {
       throw new Error("Invalid cart group");
     }
-    const { id, slug, name, country } = raw.manufacturer;
-    if (typeof id !== "string" || !id || typeof slug !== "string" || typeof name !== "string" ||
+    const { id, slug, name, country } = raw.manufacturer === null ? {id:"",slug:"",name:"",country:""} : raw.manufacturer as Record<string,unknown>;
+    if (typeof id !== "string" || (raw.manufacturer !== null && !id) || typeof slug !== "string" || typeof name !== "string" ||
         typeof country !== "string" || manufacturers.has(id)) {
       throw new Error("Invalid cart manufacturer");
     }
     manufacturers.add(id);
     const lines = raw.items.map(parseItem).map((line) => {
       const canonical = byID.get(line.product.id);
-      if (!canonical || grouped.has(line.product.id) || line.product.manufacturer.id !== id ||
+      if (!canonical || grouped.has(line.product.id) || (line.product.manufacturer?.id ?? "") !== id ||
           JSON.stringify(canonical) !== JSON.stringify(line)) {
         throw new Error("Inconsistent cart groups");
       }
@@ -102,7 +102,7 @@ export function parseCart(body: unknown): Cart {
       return canonical;
     });
     return {
-      manufacturer: { id, slug, name, country },
+      manufacturer: raw.manufacturer === null ? null : { id, slug, name, country },
       items: lines,
       selectedCount: integer(raw.selectedCount),
       subtotalMinor: integer(raw.subtotalMinor),

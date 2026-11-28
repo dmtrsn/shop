@@ -150,7 +150,7 @@ func RunAdmin(t *testing.T, handler http.Handler, email, password string, orders
 		t.Fatal("staff session survived logout")
 	}
 	for _, operation := range []string{"staffSessionState", "startStaffSession", "endStaffSession",
-		"listProducts", "createProduct", "getProduct", "updateProduct", "archiveProduct", "restoreProduct", "getCatalogOptions",
+		"listProducts", "createProduct", "getProduct", "updateProduct", "archiveProduct", "restoreProduct", "publishProduct", "getCatalogOptions",
 		"listOrders", "getOrder", "changeOrderStatus", "cancelOrder",
 		"listCategories", "createCategory", "getCategory", "updateCategory", "archiveCategory", "restoreCategory",
 		"listManufacturers", "createManufacturer", "getManufacturer", "updateManufacturer", "archiveManufacturer", "restoreManufacturer",
@@ -168,7 +168,7 @@ type adminSend func(method, path, body string, status int, headers map[string]st
 // AdminProductBody is a complete staff product document using demo
 // dictionaries; expectedRevision > 0 adds the update precondition.
 func AdminProductBody(slug string, stock int, expectedRevision int64) string {
-	body := `{"slug":"` + slug + `","sku":"` + strings.ToUpper(slug) + `","name":"Контрактный батончик","shortName":"Батончик",` +
+	body := `{"isDraft":false,"slug":"` + slug + `","sku":"` + strings.ToUpper(slug) + `","name":"Контрактный батончик","shortName":"Батончик",` +
 		`"description":"Описание\nв две строки","priceMinor":15900,"oldPriceMinor":19900,"unit":"шт.","weightGrams":40,` +
 		`"categoryId":"cat-bars","manufacturerId":"m-choco","brandId":"b-atelier-noir","collectionIds":["col-gifts"],` +
 		`"series":"","tags":["подарок"],"badges":["Новинка"],"ingredients":"","nutrition":"","shelfLifeDays":90,` +
@@ -229,6 +229,27 @@ func runAdminProducts(t *testing.T, send adminSend, errorCode func(map[string]an
 	if restored, _ := send("POST", path+"/restore", `{"expectedRevision":3}`, 200, write); revision(restored) != 4 || restored["archived"] != false {
 		t.Fatalf("restored product: %v", restored)
 	}
+	// Generic editing cannot publish an existing draft; explicit transition has
+	// the same revision, CSRF and audit boundary as the other staff mutations.
+	draftBody := strings.Replace(AdminProductBody("contract-bar", 9, 4), `"isDraft":false`, `"isDraft":true`, 1)
+	if draft, _ := send("PUT", path, draftBody, 200, write); draft["isDraft"] != true {
+		t.Fatal("draft edit")
+	}
+	send("PUT", path, AdminProductBody("contract-bar", 9, 5), 422, write)
+	send("POST", path+"/publish", `{"expectedRevision":5}`, 403, read)
+	send("POST", path+"/publish", `{"expectedRevision":4}`, 409, write)
+	if published, _ := send("POST", path+"/publish", `{"expectedRevision":5}`, 200, write); published["isDraft"] != false || revision(published) != 6 {
+		t.Fatal("publish")
+	}
+
+	// Null dictionaries and an unknown draft price are a real wire contract.
+	incomplete := strings.NewReplacer(`"isDraft":false`, `"isDraft":true`, `"categoryId":"cat-bars"`, `"categoryId":null`, `"manufacturerId":"m-choco"`, `"manufacturerId":null`, `"brandId":"b-atelier-noir"`, `"brandId":null`, `"priceMinor":15900`, `"priceMinor":0`, `"oldPriceMinor":19900`, `"oldPriceMinor":0`).Replace(AdminProductBody("contract-draft", 0, 0))
+	draft, _ := send("POST", "/api/admin/v1/products", incomplete, 201, write)
+	if draft["isDraft"] != true || draft["category"] != nil || draft["manufacturer"] != nil || draft["brand"] != nil {
+		t.Fatal("nullable draft contract")
+	}
+	send("POST", "/api/admin/v1/products/"+draft["id"].(string)+"/publish", `{"expectedRevision":1}`, 422, write)
+
 }
 
 func runAdminOrders(t *testing.T, send adminSend, errorCode func(map[string]any) string, cookie, csrf string, orders AdminOrders) {

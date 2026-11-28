@@ -106,6 +106,7 @@ type Brand struct {
 }
 
 type Product struct {
+	IsDraft         bool          `json:"isDraft"`
 	ManagedMedia    *ManagedMedia `json:"managedMedia,omitempty"`
 	ID              string        `json:"id"`
 	Slug            string        `json:"slug"`

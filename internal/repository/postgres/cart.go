@@ -54,7 +54,7 @@ func buildCart(rows []storedCartRow, products map[string]domain.Product) domain.
 		if !ok {
 			continue
 		}
-		if p.Archived {
+		if !p.Public() {
 			p.Stock = 0
 		}
 		item := domain.CartItem{Product: p, Quantity: row.quantity, Selected: row.selected, Available: p.Stock, LineTotalMinor: int64(row.quantity) * p.PriceMinor}
@@ -108,7 +108,7 @@ func (s *Store) SetCartItem(ctx context.Context, userID, productID string, quant
 	}
 	defer tx.Rollback(ctx)
 	var product domain.Product
-	err = tx.QueryRow(ctx, `SELECT id,stock,minimum_quantity,quantity_step FROM products WHERE (id=$1 OR slug=$1 OR lower(sku)=lower($1)) AND archived_at IS NULL ORDER BY id FOR UPDATE`, productID).Scan(&product.ID, &product.Stock, &product.MinimumQuantity, &product.QuantityStep)
+	err = tx.QueryRow(ctx, `SELECT id,stock,minimum_quantity,quantity_step FROM products WHERE (id=$1 OR slug=$1 OR lower(sku)=lower($1)) AND archived_at IS NULL AND NOT is_draft ORDER BY id FOR UPDATE`, productID).Scan(&product.ID, &product.Stock, &product.MinimumQuantity, &product.QuantityStep)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Cart{}, domain.ErrNotFound
 	}
@@ -137,7 +137,7 @@ func (s *Store) PatchCartItem(ctx context.Context, userID, productID string, pat
 	// Keep the existing owner -> product -> cart lock order. Archived products
 	// remain addressable so a selection-only patch can still deselect them.
 	var product domain.Product
-	err = tx.QueryRow(ctx, `SELECT id,stock,minimum_quantity,quantity_step,archived_at IS NOT NULL FROM products WHERE id=$1 OR slug=$1 OR lower(sku)=lower($1) ORDER BY id FOR UPDATE`, productID).Scan(&product.ID, &product.Stock, &product.MinimumQuantity, &product.QuantityStep, &product.Archived)
+	err = tx.QueryRow(ctx, `SELECT id,stock,minimum_quantity,quantity_step,archived_at IS NOT NULL,is_draft FROM products WHERE id=$1 OR slug=$1 OR lower(sku)=lower($1) ORDER BY id FOR UPDATE`, productID).Scan(&product.ID, &product.Stock, &product.MinimumQuantity, &product.QuantityStep, &product.Archived, &product.IsDraft)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Cart{}, domain.ErrNotFound
 	}
@@ -253,7 +253,7 @@ func (s *Store) AddCartItems(ctx context.Context, userID string, mutations []dom
 		step    int
 	}
 	rules := make(map[string]quantityRule, len(productIDs))
-	rows, err := tx.Query(ctx, `SELECT id,stock,minimum_quantity,quantity_step FROM products WHERE id=ANY($1) AND archived_at IS NULL ORDER BY id FOR UPDATE`, productIDs)
+	rows, err := tx.Query(ctx, `SELECT id,stock,minimum_quantity,quantity_step FROM products WHERE id=ANY($1) AND archived_at IS NULL AND NOT is_draft ORDER BY id FOR UPDATE`, productIDs)
 	if err != nil {
 		return domain.Cart{}, fmt.Errorf("lock repeated products: %w", err)
 	}
@@ -325,7 +325,7 @@ func (s *Store) AddCartItems(ctx context.Context, userID string, mutations []dom
 
 func (s *Store) Favorites(ctx context.Context, userID string) (domain.Favorites, error) {
 	// Favorites of archived products are kept but hidden until a restore.
-	rows, err := s.pool.Query(ctx, "SELECT "+productColumns+productJoins+` JOIN favorites f ON f.product_id=p.id WHERE f.user_id=$1 AND p.archived_at IS NULL ORDER BY m.name,p.name`, userID)
+	rows, err := s.pool.Query(ctx, "SELECT "+productColumns+productJoins+` JOIN favorites f ON f.product_id=p.id WHERE f.user_id=$1 AND p.archived_at IS NULL AND NOT p.is_draft ORDER BY m.name,p.name`, userID)
 	if err != nil {
 		return domain.Favorites{}, fmt.Errorf("load favorites: %w", err)
 	}
@@ -357,7 +357,7 @@ func (s *Store) Favorites(ctx context.Context, userID string) (domain.Favorites,
 
 func (s *Store) SetFavorite(ctx context.Context, userID, productID string, enabled bool) (domain.Favorites, error) {
 	var id string
-	err := s.pool.QueryRow(ctx, `SELECT id FROM products WHERE id=$1 OR slug=$1 OR lower(sku)=lower($1)`, productID).Scan(&id)
+	err := s.pool.QueryRow(ctx, `SELECT id FROM products WHERE (id=$1 OR slug=$1 OR lower(sku)=lower($1)) AND (NOT $2 OR (archived_at IS NULL AND NOT is_draft))`, productID, enabled).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Favorites{}, domain.ErrNotFound
 	}

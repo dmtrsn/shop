@@ -12,7 +12,7 @@ export function cartItem(id = "p01", quantity = 1, selected = true): CartItem {
 export function cartResponse(...items: CartItem[]): Cart {
   const groups: Cart["groups"] = [];
   for (const line of items) {
-    let group = groups.find((candidate) => candidate.manufacturer.id === line.product.manufacturer.id);
+    let group = groups.find((candidate) => candidate.manufacturer?.id === line.product.manufacturer?.id);
     if (!group) {
       group = { manufacturer: line.product.manufacturer, items: [], selectedCount: 0, subtotalMinor: 0 };
       groups.push(group);

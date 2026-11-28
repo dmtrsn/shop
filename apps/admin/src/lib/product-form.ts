@@ -7,6 +7,7 @@ import type { FieldError } from "./admin-api";
 import type { AdminProduct, ProductPayload } from "./products-api";
 
 export type ProductFormValues = {
+  isDraft: boolean;
   name: string;
   shortName: string;
   slug: string;
@@ -37,6 +38,7 @@ export type FormField = keyof ProductFormValues;
 export type FormErrors = Partial<Record<FormField, string>>;
 
 export const fieldLabels: Record<FormField, string> = {
+  isDraft: "Черновик",
   name: "Название",
   shortName: "Короткое название",
   slug: "Slug (адрес страницы)",
@@ -66,7 +68,7 @@ export const fieldLabels: Record<FormField, string> = {
 export const formFields = Object.keys(fieldLabels) as FormField[];
 
 export const emptyProductForm: ProductFormValues = {
-  name: "", shortName: "", slug: "", sku: "", description: "", price: "", oldPrice: "", stock: "0",
+  isDraft: false, name: "", shortName: "", slug: "", sku: "", description: "", price: "", oldPrice: "", stock: "0",
   minimumQuantity: "1", quantityStep: "1", unit: "", weightGrams: "0", categoryId: "", manufacturerId: "",
   brandId: "", collectionIds: [], series: "", tags: "", badges: "", featured: false, ingredients: "",
   nutrition: "", shelfLifeDays: "0",
@@ -74,11 +76,11 @@ export const emptyProductForm: ProductFormValues = {
 
 export function formFromProduct(product: AdminProduct): ProductFormValues {
   return {
-    name: product.name, shortName: product.shortName, slug: product.slug, sku: product.sku, description: product.description,
+    isDraft: product.isDraft, name: product.name, shortName: product.shortName, slug: product.slug, sku: product.sku, description: product.description,
     price: roublesInput(product.priceMinor), oldPrice: product.oldPriceMinor ? roublesInput(product.oldPriceMinor) : "",
     stock: String(product.stock), minimumQuantity: String(product.minimumQuantity), quantityStep: String(product.quantityStep),
-    unit: product.unit, weightGrams: String(product.weightGrams), categoryId: product.category.id,
-    manufacturerId: product.manufacturer.id, brandId: product.brand.id, collectionIds: product.collections.map((c) => c.id),
+    unit: product.unit, weightGrams: String(product.weightGrams), categoryId: product.category?.id ?? "",
+    manufacturerId: product.manufacturer?.id ?? "", brandId: product.brand?.id ?? "", collectionIds: product.collections.map((c) => c.id),
     series: product.series, tags: product.tags.join("\n"), badges: product.badges.join("\n"), featured: product.featured,
     ingredients: product.ingredients, nutrition: product.nutrition, shelfLifeDays: String(product.shelfLifeDays),
   };
@@ -108,12 +110,11 @@ export function payloadFromForm(values: ProductFormValues): FormCheck {
   for (const field of ["name", "slug", "sku", "unit"] as const) {
     if (!values[field].trim()) errors[field] = "Обязательное поле";
   }
-  for (const [field, message] of [["categoryId", "Выберите категорию"], ["manufacturerId", "Выберите производителя"], ["brandId", "Выберите бренд производителя"]] as const) {
-    if (!values[field]) errors[field] = message;
-  }
-  const price = parseRubles(values.price);
+  if (!values.isDraft && !values.categoryId) errors.categoryId = "Выберите категорию";
+  if (values.brandId && !values.manufacturerId) errors.manufacturerId = "Для бренда нужен производитель";
+  const price = values.isDraft && !values.price.trim() ? ({ok:true,minor:0} as const) : parseRubles(values.price);
   if (!price.ok) errors.price = moneyMessages[price.reason];
-  else if (price.minor < 1) errors.price = "Цена должна быть больше нуля";
+  else if (!values.isDraft && price.minor < 1) errors.price = "Цена должна быть больше нуля";
   const oldPrice = values.oldPrice.trim() ? parseRubles(values.oldPrice) : ({ ok: true, minor: 0 } as const);
   if (!oldPrice.ok) errors.oldPrice = moneyMessages[oldPrice.reason];
   const wholes: Partial<Record<FormField, number>> = {};
@@ -127,7 +128,7 @@ export function payloadFromForm(values: ProductFormValues): FormCheck {
   return {
     ok: true,
     payload: {
-      slug: values.slug.trim(), sku: values.sku.trim(), name: values.name.trim(), shortName: values.shortName.trim(),
+      isDraft: values.isDraft, slug: values.slug.trim(), sku: values.sku.trim(), name: values.name.trim(), shortName: values.shortName.trim(),
       description: values.description, priceMinor: price.minor, oldPriceMinor: oldPrice.minor, unit: values.unit.trim(),
       weightGrams: wholes.weightGrams!, categoryId: values.categoryId, manufacturerId: values.manufacturerId, brandId: values.brandId,
       collectionIds: values.collectionIds, series: values.series.trim(), tags: lines(values.tags), badges: lines(values.badges),

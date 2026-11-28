@@ -23,7 +23,7 @@ describe("cart parser", () => {
     body.updatedAt = "2026-10-01T12:30:00.123456Z";
     const cart = parseCart(body);
     expect(cart.items.map((line) => line.product.id)).toEqual(["p01", "p02", "p03"]);
-    expect(cart.groups.map((group) => [group.manufacturer.id, group.items.map((line) => line.product.id)]))
+    expect(cart.groups.map((group) => [group.manufacturer?.id, group.items.map((line) => line.product.id)]))
       .toEqual([["maker", ["p01", "p02"]], ["other", ["p03"]]]);
     // Group items are the canonical item objects, not divergent copies.
     expect(cart.groups[0].items[1]).toBe(cart.items[1]);
@@ -88,7 +88,7 @@ describe("cart parser", () => {
     changed.groups[0].items[0].quantity = 2;
     expect(() => parseCart(changed)).toThrow();
     const wrongMaker = clone(cartResponse(cartItem()));
-    wrongMaker.groups[0].manufacturer.id = "other";
+    wrongMaker.groups[0].manufacturer!.id = "other";
     expect(() => parseCart(wrongMaker)).toThrow();
   });
 });

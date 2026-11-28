@@ -165,11 +165,11 @@ function Results({ state, query, onRetry }: { state: State; query: ProductQuery;
                 <td className={styles.number}>{formatRoubles(product.priceMinor)}</td>
                 <td className={styles.number}>{product.stock}</td>
                 <td className={styles.secondary}>
-                  {product.category.name}
-                  <span className={styles.meta}>{product.manufacturer.name}</span>
+                  {product.category?.name}
+                  <span className={styles.meta}>{product.manufacturer?.name}</span>
                 </td>
                 <td>
-                  <span className={product.archived ? styles.statusArchived : styles.statusActive}>{product.archived ? "В архиве" : "В продаже"}</span>
+                  <span className={product.archived ? styles.statusArchived : styles.statusActive}>{product.archived ? (product.isDraft ? "Черновик в архиве" : "В архиве") : product.isDraft ? "Черновик" : "В продаже"}</span>
                 </td>
                 <td className={`${styles.number} ${styles.secondary}`}>{product.revision}</td>
               </tr>

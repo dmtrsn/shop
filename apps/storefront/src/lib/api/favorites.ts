@@ -20,11 +20,11 @@ export function parseFavorites(body: unknown): Favorites {
   const grouped = new Set<string>();
   const manufacturers = new Set<string>();
   const groups = body.groups.map((group) => {
-    if (!isRecord(group) || !isRecord(group.manufacturer) || !Array.isArray(group.products)) {
+    if (!isRecord(group) || (group.manufacturer !== null && !isRecord(group.manufacturer)) || !Array.isArray(group.products)) {
       throw new Error("Invalid favorites group");
     }
-    const manufacturer = group.manufacturer;
-    if (typeof manufacturer.id !== "string" || !manufacturer.id ||
+    const manufacturer = group.manufacturer === null ? {id:"",slug:"",name:"",country:""} : group.manufacturer as Record<string,unknown>;
+    if (typeof manufacturer.id !== "string" || (group.manufacturer !== null && !manufacturer.id) ||
         typeof manufacturer.slug !== "string" || typeof manufacturer.name !== "string" ||
         typeof manufacturer.country !== "string" || manufacturers.has(manufacturer.id)) {
       throw new Error("Invalid favorites manufacturer");
@@ -32,13 +32,13 @@ export function parseFavorites(body: unknown): Favorites {
     manufacturers.add(manufacturer.id);
     const products = group.products.map(parseProduct);
     for (const product of products) {
-      if (!ids.has(product.id) || grouped.has(product.id) || product.manufacturer.id !== manufacturer.id) {
+      if (!ids.has(product.id) || grouped.has(product.id) || (product.manufacturer?.id ?? "") !== manufacturer.id) {
         throw new Error("Invalid favorites group membership");
       }
       grouped.add(product.id);
     }
     return {
-      manufacturer: { id: manufacturer.id, slug: manufacturer.slug, name: manufacturer.name, country: manufacturer.country },
+      manufacturer: group.manufacturer === null ? null : { id: manufacturer.id, slug: manufacturer.slug, name: manufacturer.name, country: manufacturer.country },
       products,
     };
   });

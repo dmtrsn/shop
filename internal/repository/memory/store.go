@@ -319,19 +319,49 @@ func (s *Store) DeleteSession(_ context.Context, hash string, transport domain.S
 func (s *Store) ListCategories(context.Context) ([]domain.Category, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return append([]domain.Category(nil), s.categories...), nil
+	rows := append([]domain.Category(nil), s.categories...)
+	for i := range rows {
+		rows[i].ProductCount = 0
+		for _, p := range s.products {
+			if p.Public() && (p.Category.ID == rows[i].ID || p.Category.ParentID == rows[i].ID) {
+				rows[i].ProductCount++
+			}
+		}
+	}
+	return rows, nil
 }
 
 func (s *Store) ListManufacturers(context.Context) ([]domain.Manufacturer, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return append([]domain.Manufacturer(nil), s.manufacturers...), nil
+	rows := append([]domain.Manufacturer(nil), s.manufacturers...)
+	for i := range rows {
+		rows[i].ProductCount = 0
+		for _, p := range s.products {
+			if p.Public() && p.Manufacturer.ID == rows[i].ID {
+				rows[i].ProductCount++
+			}
+		}
+	}
+	return rows, nil
 }
 
 func (s *Store) ListBrands(context.Context) ([]domain.Brand, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return append([]domain.Brand(nil), s.brands...), nil
+	rows := []domain.Brand{}
+	for _, b := range s.brands {
+		b.ProductCount = 0
+		for _, p := range s.products {
+			if p.Public() && p.Brand.ID == b.ID {
+				b.ProductCount++
+			}
+		}
+		if b.ProductCount > 0 {
+			rows = append(rows, b)
+		}
+	}
+	return rows, nil
 }
 
 func (s *Store) ListCollections(context.Context) ([]domain.Collection, error) {
@@ -341,6 +371,16 @@ func (s *Store) ListCollections(context.Context) ([]domain.Collection, error) {
 	visible := make([]domain.Collection, 0, len(s.collections))
 	for _, collection := range s.collections {
 		if domain.CollectionVisibleAt(collection, now) {
+			collection.ProductCount = 0
+			ids := []string{}
+			for _, id := range collection.ProductIDs {
+				p, ok := s.products[id]
+				if ok && p.Public() {
+					collection.ProductCount++
+					ids = append(ids, p.ID)
+				}
+			}
+			collection.ProductIDs = ids
 			visible = append(visible, collection)
 		}
 	}
@@ -425,7 +465,7 @@ func (s *Store) Product(_ context.Context, idOrSlug string) (domain.Product, err
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	p, ok := s.findProduct(idOrSlug)
-	if !ok {
+	if !ok || !p.Public() {
 		return domain.Product{}, domain.ErrNotFound
 	}
 	return cloneProduct(p), nil
@@ -436,7 +476,7 @@ func (s *Store) Products(_ context.Context, ids []string) (map[string]domain.Pro
 	defer s.mu.RUnlock()
 	result := make(map[string]domain.Product, len(ids))
 	for _, id := range ids {
-		if product, ok := s.products[id]; ok {
+		if product, ok := s.products[id]; ok && product.Public() {
 			result[id] = cloneProduct(product)
 		}
 	}
@@ -450,8 +490,11 @@ func (s *Store) Suggestions(_ context.Context, query string, limit int) ([]domai
 	result := make([]domain.SearchSuggestion, 0, limit)
 	for _, id := range s.productOrder {
 		p := s.products[id]
+		if !p.Public() {
+			continue
+		}
 		if containsAny(q, p.Name, p.ShortName, p.SKU, p.Manufacturer.Name, p.Brand.Name, p.Series, p.Category.Name) {
-			result = append(result, domain.SearchSuggestion{Type: "product", ID: p.ID, Slug: p.Slug, Title: p.Name, Subtitle: p.Manufacturer.Name + " · " + p.Unit, Image: p.Image})
+			result = append(result, domain.SearchSuggestion{Type: "product", ID: p.ID, Slug: p.Slug, Title: p.Name, Subtitle: strings.Trim(strings.Join([]string{p.Manufacturer.Name, p.Unit}, " · "), " ·"), Image: p.Image})
 			if len(result) == limit {
 				return result, nil
 			}
@@ -582,7 +625,7 @@ func (s *Store) AddCartItems(_ context.Context, userID string, mutations []domai
 	defer s.mu.Unlock()
 	for _, mutation := range mutations {
 		p, ok := s.findProduct(mutation.ProductID)
-		if !ok {
+		if !ok || !p.Public() {
 			return domain.Cart{}, domain.ErrNotFound
 		}
 		existing := s.carts[userID][p.ID].quantity
@@ -614,7 +657,7 @@ func (s *Store) SetFavorite(_ context.Context, userID, productID string, enabled
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.findProduct(productID)
-	if !ok {
+	if !ok || (enabled && !p.Public()) {
 		return domain.Favorites{}, domain.ErrNotFound
 	}
 	if s.favorites[userID] == nil {
@@ -679,7 +722,7 @@ func (s *Store) CreateOrder(_ context.Context, userID string, input domain.Check
 			continue
 		}
 		p, ok := s.products[id]
-		if !ok || row.quantity > p.Stock {
+		if !ok || !p.Public() || p.PriceMinor <= 0 || row.quantity > p.Stock {
 			return domain.Order{}, false, domain.ErrOutOfStock
 		}
 		// The quantity rules may have changed since the line was added.
@@ -755,6 +798,9 @@ func (s *Store) filteredProducts(filter domain.ProductFilter) []domain.Product {
 	result := make([]domain.Product, 0, len(s.products))
 	for _, id := range s.productOrder {
 		p := s.products[id]
+		if !p.Public() {
+			continue
+		}
 		if q != "" && !containsAny(q, p.Name, p.ShortName, p.Description, p.SKU, p.Manufacturer.Name, p.Brand.Name, p.Series, p.Category.Name, strings.Join(p.Tags, " ")) {
 			continue
 		}
@@ -831,6 +877,9 @@ func (s *Store) buildCart(userID string) domain.Cart {
 		if !ok {
 			continue
 		}
+		if !p.Public() {
+			p.Stock = 0
+		}
 		item := domain.CartItem{Product: cloneProduct(p), Quantity: row.quantity, Selected: row.selected, Available: p.Stock, LineTotalMinor: int64(row.quantity) * p.PriceMinor}
 		item.Issue = domain.CartLineIssue(p, row.quantity)
 		if row.updated.After(updated) {
@@ -878,7 +927,7 @@ func (s *Store) buildCart(userID string) domain.Cart {
 func (s *Store) buildFavorites(userID string) domain.Favorites {
 	items := make([]domain.Product, 0, len(s.favorites[userID]))
 	for id := range s.favorites[userID] {
-		if p, ok := s.products[id]; ok {
+		if p, ok := s.products[id]; ok && p.Public() {
 			items = append(items, cloneProduct(p))
 		}
 	}

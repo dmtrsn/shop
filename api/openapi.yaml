@@ -3265,6 +3265,9 @@ components:
     Product:
       type: object
       properties:
+        isDraft:
+          type: boolean
+          description: Draft products appear only as unavailable existing cart lines.
         managedMedia:
           $ref: '#/components/schemas/ManagedMedia'
         id:
@@ -3299,11 +3302,20 @@ components:
           items:
             type: string
         category:
-          $ref: '#/components/schemas/Category'
+          type: object
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/Category'
         manufacturer:
-          $ref: '#/components/schemas/Manufacturer'
+          type: object
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/Manufacturer'
         brand:
-          $ref: '#/components/schemas/Brand'
+          type: object
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/Brand'
         series:
           type: string
         tags:
@@ -3556,7 +3568,10 @@ components:
       type: object
       properties:
         manufacturer:
-          $ref: '#/components/schemas/Manufacturer'
+          type: object
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/Manufacturer'
         items:
           type: array
           items:
@@ -3646,7 +3661,10 @@ components:
       type: object
       properties:
         manufacturer:
-          $ref: '#/components/schemas/Manufacturer'
+          type: object
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/Manufacturer'
         products:
           type: array
           items:

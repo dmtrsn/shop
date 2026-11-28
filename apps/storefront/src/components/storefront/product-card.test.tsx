@@ -84,3 +84,10 @@ describe("ProductCard", () => {
     }
   });
 });
+
+it("renders a public product without a manufacturer or brand", () => {
+  const {container}=render(<ProductCard product={{...product,manufacturer:null,brand:null}} />);
+  expect(screen.getByRole("link",{name:product.name})).toHaveAttribute("href","/products/dark-chocolate");
+  expect(container.textContent).not.toContain("Мастерская");
+  expect(container.querySelector('[href*="undefined"]')).toBeNull();
+});

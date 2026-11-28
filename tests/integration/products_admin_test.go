@@ -66,7 +66,7 @@ func inputOf(p domain.AdminProduct) domain.ProductInput {
 	for _, c := range p.Collections {
 		collections = append(collections, c.ID)
 	}
-	return domain.ProductInput{Slug: p.Slug, SKU: p.SKU, Name: p.Name, ShortName: p.ShortName, Description: p.Description,
+	return domain.ProductInput{IsDraft: p.IsDraft, Slug: p.Slug, SKU: p.SKU, Name: p.Name, ShortName: p.ShortName, Description: p.Description,
 		PriceMinor: p.PriceMinor, OldPriceMinor: p.OldPriceMinor, Unit: p.Unit, WeightGrams: p.WeightGrams,
 		CategoryID: p.Category.ID, ManufacturerID: p.Manufacturer.ID, BrandID: p.Brand.ID, CollectionIDs: collections,
 		Series: p.Series, Tags: p.Tags, Badges: p.Badges, Ingredients: p.Ingredients, Nutrition: p.Nutrition,
@@ -75,7 +75,7 @@ func inputOf(p domain.AdminProduct) domain.ProductInput {
 
 func productJSONOf(t *testing.T, in domain.ProductInput, expectedRevision int64) string {
 	t.Helper()
-	body := map[string]any{"slug": in.Slug, "sku": in.SKU, "name": in.Name, "shortName": in.ShortName, "description": in.Description,
+	body := map[string]any{"isDraft": in.IsDraft, "slug": in.Slug, "sku": in.SKU, "name": in.Name, "shortName": in.ShortName, "description": in.Description,
 		"priceMinor": in.PriceMinor, "oldPriceMinor": in.OldPriceMinor, "unit": in.Unit, "weightGrams": in.WeightGrams,
 		"categoryId": in.CategoryID, "manufacturerId": in.ManufacturerID, "brandId": in.BrandID, "collectionIds": in.CollectionIDs,
 		"series": in.Series, "tags": in.Tags, "badges": in.Badges, "ingredients": in.Ingredients, "nutrition": in.Nutrition,
